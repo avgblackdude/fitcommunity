@@ -1,0 +1,61 @@
+import { h, icon, avatar, displayName, spinner, empty, toast, errMsg, popupMenu } from "../ui.js";
+import { navigate } from "../router.js";
+import { session } from "../auth.js";
+import * as api from "../api.js";
+import { postList, reportFlow, blockFlow } from "../components.js";
+
+export function profileView({ username }) {
+  const page = h("div", { class: "page" }, spinner());
+  (async () => {
+    let p;
+    try { p = await api.profileByUsername(username); }
+    catch (e) { page.replaceChildren(h("p", { class: "error-text" }, errMsg(e))); return; }
+    if (!p) { page.replaceChildren(empty("User not found", `There's no one called @${username}.`)); return; }
+    const isMe = session.user && p.id === session.user.id;
+
+    const stat = (n, label) => h("div", { class: "stat" }, h("b", null, n), h("span", null, label));
+    const followers = h("b", null, p.follower_count);
+    let following = p.is_following;
+    const followBtn = h("button", { class: "btn " + (following ? "ghost" : "primary"), onclick: async () => {
+      followBtn.disabled = true;
+      try {
+        if (following) { await api.unfollow(p.id); p.follower_count--; }
+        else { await api.follow(p.id); p.follower_count++; }
+        following = !following;
+        followBtn.textContent = following ? "Following" : "Follow";
+        followBtn.className = "btn " + (following ? "ghost" : "primary");
+        followers.textContent = p.follower_count;
+      } catch (e) { toast(errMsg(e), "error"); }
+      followBtn.disabled = false;
+    } }, following ? "Following" : "Follow");
+
+    const moreBtn = h("button", { class: "icon-btn", "aria-label": "More options", onclick: e => {
+      e.stopPropagation();
+      popupMenu(moreBtn, [
+        { label: `Report @${p.username}`, action: () => reportFlow({ user_id: p.id }, "user") },
+        { label: `Block @${p.username}`, danger: true, action: () => blockFlow(p.id, p.username, () => navigate("/feed")) }
+      ]);
+    } }, icon("more"));
+
+    const header = h("section", { class: "card profile-head" },
+      avatar(p, 84),
+      h("div", { class: "profile-info" },
+        h("h1", null, displayName(p), p.is_admin ? h("span", { class: "badge" }, "Admin") : null),
+        h("p", { class: "muted" }, "@" + p.username),
+        p.bio ? h("p", { class: "bio" }, p.bio) : null,
+        h("div", { class: "stats" },
+          stat(p.post_count, "posts"), stat(p.pr_count, "PRs shared"),
+          h("div", { class: "stat" }, followers, h("span", null, "followers")),
+          stat(p.following_count, "following")),
+        h("div", { class: "row" },
+          isMe ? h("a", { class: "btn ghost", href: "#/settings" }, "Edit profile") : [followBtn, moreBtn])));
+
+    page.replaceChildren(header,
+      h("h2", { class: "section-title" }, "Posts"),
+      postList(before => api.feed({ authorId: p.id, before }), {
+        emptyEl: empty(isMe ? "You haven't posted yet" : "No posts yet", null,
+          isMe ? h("a", { class: "btn primary", href: "#/new" }, "Create your first post") : null)
+      }));
+  })();
+  return page;
+}
