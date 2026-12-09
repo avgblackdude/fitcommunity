@@ -1,13 +1,8 @@
-import { h, icon } from "../ui.js";
+import { h } from "../ui.js";
 import { APP_NAME, TAGLINE, isConfigured } from "../config.js";
 import { wordmark } from "../wordmark.js";
 
 export function landingView() {
-  const features = [
-    ["dumbbell", "Track every workout", "Log your sets on a training calendar, grouped by body part, and track progress on every lift and your bodyweight."],
-    ["trophy", "Celebrate PRs", "Hit a new personal record? Share it and let the crew hype you up with 💪 🔥 👏 ❤️."],
-    ["groups", "Train together", "Join groups for your sport or gym, start challenges, and climb the leaderboard."]
-  ];
   return h("div", { class: "landing" },
     h("section", { class: "hero" },
       h("h1", { class: "hero-wordmark", "aria-label": APP_NAME }, wordmark({ height: 150, title: APP_NAME })),
@@ -17,9 +12,6 @@ export function landingView() {
             h("a", { class: "btn primary lg", href: "#/signup" }, "Create free account"),
             h("a", { class: "btn ghost lg", href: "#/login" }, "Log in"))
         : setupNotice()),
-    h("section", { class: "features" },
-      features.map(([ic, title, text]) => h("div", { class: "card feature" },
-        h("div", { class: "feature-ico" }, icon(ic, 26)), h("h3", null, title), h("p", { class: "muted" }, text)))),
     h("p", { class: "muted small center" }, "Works in any browser. On your phone, use “Add to Home Screen” to install it like an app."));
 }
 

@@ -63,7 +63,7 @@ function trainedTodayStrip() {
     const trained = others.filter(p => p.trained).length;
     count.textContent = others.length ? `${trained} of ${others.length} you follow` : "";
     row.replaceChildren(...people.map(p => person(p, p.user_id === meId)));
-    if (!others.length) row.append(h("a", { class: "today-hint", href: "#/groups" }, "Follow people to see who trained today."));
+    if (!others.length) row.append(h("span", { class: "today-hint" }, "Search people above and follow them to see who trained today."));
   })();
   return box;
 }

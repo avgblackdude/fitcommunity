@@ -48,7 +48,18 @@ export async function signUp({ email, password, username }) {
   return data; // data.session is null when email confirmation is required
 }
 
-export async function logIn({ email, password }) {
+// Log in with username + password. Supabase signs in by email, so first ask the
+// database for this account's email; it only answers when the password is right
+// (migration 013), so other people's emails stay private.
+export async function logIn({ username, password }) {
+  const uname = username.trim().replace(/^@/, "").toLowerCase();
+  const { data: email, error: lookupErr } = await sb.rpc("login_email", { uname, pw: password });
+  if (lookupErr) {
+    if (/login_email|function|schema cache/i.test(lookupErr.message || "") && !/RATE_LIMIT/.test(lookupErr.message || ""))
+      throw new Error("Username log-in needs database update 013 (see SETUP.md).");
+    throw lookupErr;
+  }
+  if (!email) throw new Error("Wrong username or password.");
   const { error } = await sb.auth.signInWithPassword({ email, password });
   if (error) throw error;
 }

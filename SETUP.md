@@ -22,6 +22,7 @@ Setup takes about 15 minutes. Everything here runs on free plans.
      - `supabase/migrations/010_team_challenges.sql` adds team challenges: sessions, total volume, or one lift.
      - `supabase/migrations/011_form_checks.sql` adds form-check video posts in groups. It creates the private Storage bucket `form-checks`, with a 50 MB limit and MP4/MOV/WebM only.
      - `supabase/migrations/012_likes_only.sql` replaces the emoji reactions with a single like (thumbs up). Existing reactions become likes. **Until it's run, new likes fail.**
+     - `supabase/migrations/013_username_login.sql` lets people log in with **username + password** (emails stay private; 10 wrong tries pause that username for 15 minutes). **Until it's run, logging in fails.**
    - PR detection and the "Do this workout" button need no migration.
 
 ## 2. Connect the app to it

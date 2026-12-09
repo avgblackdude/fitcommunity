@@ -872,3 +872,7 @@ select.input option { background: var(--surface); color: var(--ink); }
 .explore-parts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 16px; }
 .explore-clear { margin-left: 4px; }
 .explore-count { margin: 0 0 10px; }
+
+/* Login: create-account box under the form */
+.auth-new { margin-top: 18px; padding-top: 14px; border-top: 1.3px dashed var(--border); text-align: center; }
+.auth-new p { margin: 0 0 8px; }

@@ -22,24 +22,27 @@ function busy(btn, on, text) {
 }
 
 export function loginView() {
-  const email = h("input", { class: "input", type: "email", autocomplete: "email", required: true });
+  const username = h("input", { class: "input", autocomplete: "username", autocapitalize: "none", spellcheck: "false",
+    required: true, placeholder: "e.g. squat_queen" });
   const pw = h("input", { class: "input", type: "password", autocomplete: "current-password", required: true });
   const btn = h("button", { class: "btn primary block", type: "submit" }, "Log in");
   const form = h("form", {
     onsubmit: async e => {
       e.preventDefault();
       busy(btn, true, "Logging in…");
-      try { await auth.logIn({ email: email.value.trim(), password: pw.value }); navigate("/train"); }
+      try { await auth.logIn({ username: username.value, password: pw.value }); navigate("/train"); }
       catch (err) {
         toast(/confirm/i.test(err.message) ? "Please confirm your email first (check your inbox)." :
-              /Invalid login/i.test(err.message) ? "Wrong email or password." : errMsg(err), "error");
+              /Invalid login/i.test(err.message) ? "Wrong username or password." : errMsg(err), "error");
       }
       busy(btn, false);
     }
-  }, field("Email", email), field("Password", pw), btn);
+  }, field("Username", username), field("Password", pw), btn);
   return shell("Welcome back", null, form,
     h("p", { class: "auth-links" }, h("a", { href: "#/forgot" }, "Forgot password?")),
-    h("p", { class: "auth-links" }, "New here? ", h("a", { href: "#/signup" }, "Create an account")));
+    h("div", { class: "auth-new" },
+      h("p", { class: "muted" }, "New here?"),
+      h("a", { class: "btn ghost block", href: "#/signup" }, "Create an account")));
 }
 
 export function signupView() {
@@ -105,7 +108,7 @@ export function forgotView() {
       busy(btn, false);
     }
   }, field("Email", email), btn);
-  return shell("Reset your password", "We'll email you a link to choose a new one.", form,
+  return shell("Reset your password", "Enter the email you signed up with. We'll send you a link to choose a new one.", form,
     h("p", { class: "auth-links" }, h("a", { href: "#/login" }, "Back to log in")));
 }
 
