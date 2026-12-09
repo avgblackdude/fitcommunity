@@ -116,10 +116,22 @@ export async function follow(id) {
   if (error && error.code !== "23505") throw error;
 }
 export async function unfollow(id) { ok(await sb.from("follows").delete().eq("follower_id", me()).eq("followee_id", id)); }
+// Find people by username or display name. Leaves out you, banned accounts and people you blocked.
 export async function searchPeople(term) {
-  const t = term.replace(/[%_,()]/g, "");
-  return ok(await sb.from("profiles").select("id, username, display_name")
-    .or(`username.ilike.%${t}%,display_name.ilike.%${t}%`).limit(20));
+  const t = term.replace(/[%_,()"\\*]/g, "").trim().slice(0, 40);
+  if (!t) return [];
+  const [rows, blocked] = await Promise.all([
+    sb.from("profiles").select("id, username, display_name")
+      .or(`username.ilike.%${t}%,display_name.ilike.%${t}%`)
+      .eq("is_banned", false).neq("id", me())
+      .order("username").limit(25).then(ok),
+    sb.from("blocks").select("blocked_id").eq("blocker_id", me()).then(ok)
+  ]);
+  const hide = new Set((blocked || []).map(b => b.blocked_id));
+  const low = t.toLowerCase();
+  // Best matches first: exact username, then usernames starting with the term, then the rest
+  const rank = p => p.username === low ? 0 : p.username.startsWith(low) ? 1 : 2;
+  return (rows || []).filter(p => !hide.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 20);
 }
 
 // ---------- Groups ----------
