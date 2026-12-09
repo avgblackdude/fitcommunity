@@ -1,4 +1,4 @@
-import { h, icon, empty, avatar, displayName, modal, todayISO } from "../ui.js";
+import { h, icon, empty, avatar, displayName, modal, todayISO, debounce, errMsg } from "../ui.js";
 import { onLeave, currentQuery, resolve, navigate } from "../router.js";
 import { sb } from "../supabase.js";
 import { session } from "../auth.js";
@@ -32,9 +32,55 @@ export function feedView() {
   onLeave(() => { sb.removeChannel(ch); list.stop(); });
 
   return h("div", { class: "page" },
+    peopleSearch(),
     trainedTodayStrip(),
     h("div", { class: "page-head" }, h("h1", null, "Feed"), tabs),
     pill, list);
+}
+
+// ---------- Search for people ----------
+// Type a name or @username; matching accounts show below the bar and link to their profiles.
+function peopleSearch() {
+  const input = h("input", {
+    class: "input", type: "search", placeholder: "Search people", autocomplete: "off",
+    "aria-label": "Search people by name or username", maxlength: 40, enterkeyhint: "search"
+  });
+  const clearBtn = h("button", { type: "button", class: "icon-btn people-clear", "aria-label": "Clear search", title: "Clear", hidden: true }, icon("close", 18));
+  const results = h("div", { class: "people-results", role: "region", "aria-live": "polite", hidden: true });
+  let seq = 0;
+
+  const reset = () => { seq++; input.value = ""; clearBtn.hidden = true; results.hidden = true; results.replaceChildren(); };
+  const run = async () => {
+    const term = input.value.trim().replace(/^@/, "");
+    clearBtn.hidden = !input.value;
+    if (term.length < 2) {
+      seq++;
+      results.hidden = !term;
+      results.replaceChildren(term ? h("p", { class: "muted small people-note" }, "Keep typing…") : "");
+      return;
+    }
+    const mine = ++seq;
+    results.hidden = false;
+    results.replaceChildren(h("div", { class: "spinner", role: "status", "aria-label": "Searching" }));
+    try {
+      const people = await api.searchPeople(term);
+      if (mine !== seq) return;              // a newer search has started
+      results.replaceChildren(...(people.length
+        ? people.map(p => h("a", { href: "#/u/" + p.username, class: "people-row" },
+            avatar(p, 40),
+            h("span", { class: "people-name" }, h("b", null, displayName(p)), h("small", { class: "muted" }, "@" + p.username))))
+        : [h("p", { class: "muted small people-note" }, `No one found for “${term}”.`)]));
+    } catch (e) {
+      if (mine === seq) results.replaceChildren(h("p", { class: "error-text" }, errMsg(e)));
+    }
+  };
+  input.addEventListener("input", debounce(run, 250));
+  input.addEventListener("keydown", e => { if (e.key === "Escape") reset(); });
+  clearBtn.addEventListener("click", () => { reset(); input.focus(); });
+
+  return h("section", { class: "people-search", "aria-label": "Search people" },
+    h("div", { class: "search-row" }, icon("search", 20), input, clearBtn),
+    results);
 }
 
 // ---------- "Who trained today" ----------
