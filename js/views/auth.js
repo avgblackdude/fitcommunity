@@ -1,12 +1,13 @@
 import { h, toast, errMsg, debounce, icon } from "../ui.js";
 import { navigate } from "../router.js";
 import { APP_NAME } from "../config.js";
+import { wordmark } from "../wordmark.js";
 import * as auth from "../auth.js";
 
 function shell(title, sub, ...content) {
   return h("div", { class: "auth-wrap" },
     h("div", { class: "card auth-card" },
-      h("a", { href: "#/", class: "auth-logo", "aria-label": APP_NAME + " home" }, icon("dumbbell", 28), h("span", null, APP_NAME)),
+      h("a", { href: "#/", class: "auth-logo", "aria-label": APP_NAME + " home" }, wordmark({ height: 56, title: APP_NAME })),
       h("h1", null, title),
       sub && h("p", { class: "muted" }, sub),
       ...content));
@@ -28,7 +29,7 @@ export function loginView() {
     onsubmit: async e => {
       e.preventDefault();
       busy(btn, true, "Logging in…");
-      try { await auth.logIn({ email: email.value.trim(), password: pw.value }); navigate("/feed"); }
+      try { await auth.logIn({ email: email.value.trim(), password: pw.value }); navigate("/train"); }
       catch (err) {
         toast(/confirm/i.test(err.message) ? "Please confirm your email first (check your inbox)." :
               /Invalid login/i.test(err.message) ? "Wrong email or password." : errMsg(err), "error");
@@ -72,7 +73,7 @@ export function signupView() {
       try {
         if (!(await auth.usernameAvailable(u))) { toast("That username is taken", "error"); busy(btn, false); return; }
         const res = await auth.signUp({ email: email.value.trim(), password: pw.value, username: u });
-        if (res.session) navigate("/feed");
+        if (res.session) navigate("/train");
         else form.replaceWith(h("div", { class: "notice-ok" },
           h("h3", null, "Check your email ✉️"),
           h("p", null, `We sent a confirmation link to ${email.value.trim()}. Click it, then come back and log in.`),
@@ -115,7 +116,7 @@ export function resetView() {
     onsubmit: async e => {
       e.preventDefault();
       busy(btn, true, "Saving…");
-      try { await auth.setNewPassword(pw.value); toast("Password updated"); navigate("/feed"); }
+      try { await auth.setNewPassword(pw.value); toast("Password updated"); navigate("/train"); }
       catch (err) { toast(errMsg(err), "error"); }
       busy(btn, false);
     }

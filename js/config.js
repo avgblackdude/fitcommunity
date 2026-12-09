@@ -4,7 +4,7 @@
 
 // The app's name everywhere in the UI. Change it whenever you pick a final name
 // (also update "name"/"short_name" in manifest.webmanifest and <title> in index.html).
-export const APP_NAME = "FitCommunity";
+export const APP_NAME = "LiftScroller";
 export const TAGLINE = "Share workouts, celebrate PRs, and train together.";
 
 // From Supabase: Project Settings -> API (or "Connect")

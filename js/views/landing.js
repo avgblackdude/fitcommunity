@@ -1,16 +1,16 @@
 import { h, icon } from "../ui.js";
 import { APP_NAME, TAGLINE, isConfigured } from "../config.js";
+import { wordmark } from "../wordmark.js";
 
 export function landingView() {
   const features = [
-    ["dumbbell", "Share workouts", "Post your sessions set by set, or import a day straight from your Fitness Quest backup."],
+    ["dumbbell", "Track every workout", "Log your sets on a training calendar, grouped by body part, and track progress on every lift and your bodyweight."],
     ["trophy", "Celebrate PRs", "Hit a new personal record? Share it and let the crew hype you up with 💪 🔥 👏 ❤️."],
     ["groups", "Train together", "Join groups for your sport or gym, start challenges, and climb the leaderboard."]
   ];
   return h("div", { class: "landing" },
     h("section", { class: "hero" },
-      h("div", { class: "hero-logo" }, icon("dumbbell", 40)),
-      h("h1", null, APP_NAME),
+      h("h1", { class: "hero-wordmark", "aria-label": APP_NAME }, wordmark({ height: 150, title: APP_NAME })),
       h("p", { class: "hero-tag" }, TAGLINE),
       isConfigured()
         ? h("div", { class: "row center" },

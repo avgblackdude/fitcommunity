@@ -1,22 +1,34 @@
-import { h, icon, toast, errMsg, fmtNum, modal, fmtDate } from "../ui.js";
-import { navigate, currentQuery } from "../router.js";
+import { h, icon, toast, errMsg, fmtNum, todayISO } from "../ui.js";
+import { navigate, currentQuery, onLeave } from "../router.js";
 import { session } from "../auth.js";
 import * as api from "../api.js";
 import { e1rm } from "../components.js";
-
-const COMMON = ["Back Squat", "Front Squat", "Deadlift", "Romanian Deadlift", "Bench Press", "Incline Bench Press",
-  "Overhead Press", "Barbell Row", "Pull-up", "Chin-up", "Lat Pulldown", "Dip", "Push-up", "Hip Thrust", "Leg Press",
-  "Lunge", "Bicep Curl", "Tricep Extension", "Lateral Raise", "Plank", "Running", "Cycling", "Rowing", "Swimming", "Walking"];
-const CARDIO_WORDS = /run|cycl|bike|row(ing)?$|swim|walk|ellip|stair|jump rope|hiit|cardio|treadmill/i;
+import { workoutForm, newWorkoutState, exerciseDatalist } from "../workoutForm.js";
+import { entryCategory } from "../exercises.js";
 
 const prefUnit = () => localStorage.getItem("fc.unit") || "lb";
+
+// Length of a local video file in seconds (0 if the browser can't read it)
+function videoSeconds(file) {
+  return new Promise(resolve => {
+    const v = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    let settled = false;
+    const done = s => { if (settled) return; settled = true; URL.revokeObjectURL(url); resolve(s); };
+    v.preload = "metadata";
+    v.onloadedmetadata = () => done(isFinite(v.duration) ? v.duration : 0);
+    v.onerror = () => done(0);
+    setTimeout(() => done(0), 8000);
+    v.src = url;
+  });
+}
 
 export function composerView() {
   const q = currentQuery();
   const st = {
-    kind: q.get("kind") || (q.get("challenge") ? "workout" : "text"),
-    unit: prefUnit(), distUnit: localStorage.getItem("fc.dist") || "mi",
-    title: "", exercises: [blankExercise()],
+    kind: q.get("kind") || (q.get("group") && !q.get("challenge") ? "text" : "workout"),
+    unit: prefUnit(),
+    w: newWorkoutState(),
     pr: { exercise: "", weight: "", reps: "" },
     groupId: q.get("group") || "", challengeId: q.get("challenge") || ""
   };
@@ -25,7 +37,7 @@ export function composerView() {
       h("p", null, "A moderator has restricted your account from posting.")));
   }
 
-  const datalist = h("datalist", { id: "ex-names" }, COMMON.map(n => h("option", { value: n })));
+  const datalist = exerciseDatalist();
   const body = h("textarea", { class: "input", rows: 4, maxlength: 2000 });
   const kindArea = h("div");
   const counter = h("small", { class: "hint right" }, "0 / 2000");
@@ -33,122 +45,28 @@ export function composerView() {
 
   // ---- kind switcher ----
   const seg = h("div", { class: "seg", role: "tablist" });
-  const kinds = [["text", "Text"], ["workout", "Workout"], ["pr", "PR"]];
+  // Text posts only go in groups; with everyone, share workouts and PRs
+  const kinds = [["workout", "Workout"], ["pr", "PR"], ["text", "Text"], ["formcheck", "Form check"]];
+  const groupOnly = k => k === "text" || k === "formcheck";
+  const textHint = h("p", { class: "hint", hidden: true }, "Text posts and form checks go in groups. Share a workout or PR with everyone.");
   function drawSeg() {
-    seg.replaceChildren(...kinds.map(([k, label]) => h("button", {
+    if (groupOnly(st.kind) && !st.groupId) st.kind = "workout";
+    textHint.hidden = !!st.groupId;
+    seg.replaceChildren(...kinds.filter(([k]) => !groupOnly(k) || st.groupId).map(([k, label]) => h("button", {
       type: "button", class: "seg-btn" + (st.kind === k ? " on" : ""), role: "tab", "aria-selected": String(st.kind === k),
       onclick: () => { st.kind = k; drawSeg(); drawKind(); drawDest(); }
     }, label)));
-    body.placeholder = st.kind === "text" ? "What's on your mind? Ask a question, share a tip…" : "Add a caption (optional)";
+    body.placeholder = st.kind === "text" ? "What's on your mind? Ask a question, share a tip…"
+      : st.kind === "formcheck" ? "What should people look at? e.g. \"Is my back rounding at the bottom?\"" : "Add a caption (optional)";
   }
 
-  // ---- workout builder ----
-  function blankExercise(name = "") {
-    return { name, type: CARDIO_WORDS.test(name) ? "cardio" : "strength", sets: [{ reps: "", weight: "" }], cardio: { minutes: "", distance: "" } };
-  }
+  // ---- workout builder (shared with the Train log) ----
+  let wf = null;
   function drawKind() {
-    if (st.kind === "workout") kindArea.replaceChildren(workoutBuilder());
+    if (st.kind === "workout") { wf = workoutForm(st.w); kindArea.replaceChildren(wf.el); }
     else if (st.kind === "pr") kindArea.replaceChildren(prBuilder());
+    else if (st.kind === "formcheck") kindArea.replaceChildren(videoPicker());
     else kindArea.replaceChildren();
-  }
-
-  function workoutBuilder() {
-    const list = h("div", { class: "ex-builder" });
-    const drawList = () => list.replaceChildren(...st.exercises.map((ex, i) => exerciseBlock(ex, i, drawList)));
-    drawList();
-    const unitSel = h("select", { class: "input", "aria-label": "Weight unit",
-      onchange: e => { st.unit = e.target.value; localStorage.setItem("fc.unit", st.unit); } },
-      h("option", { value: "lb", selected: st.unit === "lb" }, "lb"), h("option", { value: "kg", selected: st.unit === "kg" }, "kg"));
-    const fileIn = h("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: e => importFQ(e.target.files[0], drawList, e.target) });
-    return h("div", { class: "builder" },
-      h("div", { class: "row" },
-        h("input", { class: "input grow", placeholder: "Workout name (e.g. Leg day)", maxlength: 60, value: st.title,
-          oninput: e => { st.title = e.target.value; } }),
-        unitSel),
-      list,
-      h("div", { class: "row wrap" },
-        h("button", { type: "button", class: "btn ghost", onclick: () => { st.exercises.push(blankExercise()); drawList(); list.lastChild.querySelector("input").focus(); } },
-          icon("plus", 18), "Add exercise"),
-        h("button", { type: "button", class: "btn ghost", onclick: () => fileIn.click(), title: "Fitness Quest → Options → Save backup" },
-          icon("upload", 18), "Import from Fitness Quest"),
-        fileIn));
-  }
-
-  function exerciseBlock(ex, i, redraw) {
-    const typeSel = h("select", { class: "input", "aria-label": "Exercise type",
-      onchange: e => { ex.type = e.target.value; redraw(); } },
-      h("option", { value: "strength", selected: ex.type === "strength" }, "Sets × reps"),
-      h("option", { value: "cardio", selected: ex.type === "cardio" }, "Cardio"));
-    const name = h("input", { class: "input grow", list: "ex-names", placeholder: "Exercise", maxlength: 60, value: ex.name,
-      "aria-label": "Exercise name",
-      oninput: e => { ex.name = e.target.value; },
-      onchange: e => { if (CARDIO_WORDS.test(e.target.value) && ex.type !== "cardio" && !ex.sets.some(s => s.reps || s.weight)) { ex.type = "cardio"; redraw(); } } });
-    const remove = h("button", { type: "button", class: "icon-btn small", "aria-label": "Remove exercise",
-      onclick: () => { st.exercises.splice(i, 1); if (!st.exercises.length) st.exercises.push(blankExercise()); redraw(); } }, icon("close", 18));
-
-    let detail;
-    if (ex.type === "cardio") {
-      detail = h("div", { class: "row" },
-        h("label", { class: "mini" }, h("span", null, "Minutes"),
-          h("input", { class: "input", type: "number", min: 0, step: 1, inputmode: "decimal", value: ex.cardio.minutes, oninput: e => { ex.cardio.minutes = e.target.value; } })),
-        h("label", { class: "mini" }, h("span", null, `Distance (${st.distUnit})`),
-          h("input", { class: "input", type: "number", min: 0, step: 0.01, inputmode: "decimal", value: ex.cardio.distance, oninput: e => { ex.cardio.distance = e.target.value; } })));
-    } else {
-      detail = h("div", { class: "sets" },
-        ex.sets.map((s, si) => h("div", { class: "set-row" },
-          h("span", { class: "set-no" }, si + 1),
-          h("input", { class: "input", type: "number", min: 0, step: 1, inputmode: "numeric", placeholder: "Reps", "aria-label": `Set ${si + 1} reps`,
-            value: s.reps, oninput: e => { s.reps = e.target.value; } }),
-          h("span", { class: "muted" }, "×"),
-          h("input", { class: "input", type: "number", min: 0, step: 0.5, inputmode: "decimal", placeholder: "Weight", "aria-label": `Set ${si + 1} weight`,
-            value: s.weight, oninput: e => { s.weight = e.target.value; } }),
-          h("button", { type: "button", class: "icon-btn small", "aria-label": `Remove set ${si + 1}`,
-            onclick: () => { ex.sets.splice(si, 1); if (!ex.sets.length) ex.sets.push({ reps: "", weight: "" }); redraw(); } }, icon("close", 16)))),
-        h("button", { type: "button", class: "btn ghost small", onclick: () => {
-          const last = ex.sets[ex.sets.length - 1] || {};
-          ex.sets.push({ reps: last.reps || "", weight: last.weight || "" }); redraw();
-        } }, icon("plus", 16), "Add set"));
-    }
-    return h("div", { class: "ex-block" }, h("div", { class: "row" }, name, typeSel, remove), detail);
-  }
-
-  // Import a day from a Fitness Quest backup file (Options → Save backup)
-  function importFQ(file, redraw, input) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      input.value = "";
-      let data;
-      try { data = JSON.parse(reader.result); } catch { return toast("That file isn't a Fitness Quest backup", "error"); }
-      const days = data && data.workouts ? Object.keys(data.workouts).filter(k => (data.workouts[k].entries || []).length).sort().reverse() : [];
-      if (!days.length) return toast("No workouts found in that file", "error");
-      const custom = data.customExercises || [];
-      const nameOf = id => {
-        const c = custom.find(x => x.id === id);
-        if (c) return c.name;
-        return id.split("-").slice(1).join(" ").replace(/\b\w/g, ch => ch.toUpperCase()) || id;
-      };
-      const close = modal("Pick a workout to share", h("div", { class: "pick-list" }, days.slice(0, 60).map(k => {
-        const entries = data.workouts[k].entries;
-        return h("button", { class: "pick-item", type: "button", onclick: () => {
-          if (data.settings && data.settings.unit) st.unit = data.settings.unit;
-          if (data.settings && data.settings.dist) st.distUnit = data.settings.dist;
-          st.title = st.title || "Workout · " + fmtDate(k);
-          st.exercises = entries.map(en => en.cardio
-            ? { name: nameOf(en.exerciseId), type: "cardio", sets: [], cardio: { minutes: en.cardio.minutes ?? "", distance: en.cardio.distance ?? "" } }
-            : { name: nameOf(en.exerciseId), type: "strength", cardio: { minutes: "", distance: "" },
-                sets: (en.sets || []).filter(s => s.reps || s.weight).map(s => ({ reps: s.reps ?? "", weight: s.weight ?? "" })) });
-          st.exercises.forEach(ex => { if (ex.type === "strength" && !ex.sets.length) ex.sets.push({ reps: "", weight: "" }); });
-          if (!body.value && data.workouts[k].notes) body.value = String(data.workouts[k].notes).slice(0, 2000);
-          close();
-          drawKind();
-          toast("Workout imported. Check it over, then post!");
-        } },
-          h("b", null, fmtDate(k)),
-          h("span", { class: "muted small" }, entries.map(en => nameOf(en.exerciseId)).join(", ")));
-      })));
-    };
-    reader.readAsText(file);
   }
 
   // ---- PR builder ----
@@ -173,6 +91,36 @@ export function composerView() {
       est);
   }
 
+  // ---- form-check video picker (checked here: type, 50 MB, 60 seconds) ----
+  let video = null, previewUrl = null;
+  const freePreview = () => { if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null; };
+  onLeave(freePreview);
+  function videoPicker() {
+    const preview = h("div", { class: "video-preview" });
+    const showPreview = () => {
+      if (!video) { preview.replaceChildren(); return; }
+      freePreview();
+      previewUrl = URL.createObjectURL(video);
+      preview.replaceChildren(h("video", { src: previewUrl, controls: true, playsinline: true, preload: "metadata" }),
+        h("p", { class: "muted small" }, `${video.name} · ${fmtNum(Math.round(video.size / 1024 / 102.4) / 10)} MB`));
+    };
+    const input = h("input", { type: "file", accept: "video/mp4,video/quicktime,video/webm", class: "input", onchange: async e => {
+      const f = e.target.files[0];
+      video = null; showPreview();
+      if (!f) return;
+      if (!api.videoTypeOk(f.type)) { e.target.value = ""; return toast("Use an MP4, MOV or WebM video.", "error"); }
+      if (f.size > api.VIDEO_MAX_BYTES) { e.target.value = ""; return toast("That video is over 50 MB. Trim it to a few reps and try again.", "error"); }
+      const secs = await videoSeconds(f);
+      if (secs > api.VIDEO_MAX_SECONDS + 0.5) { e.target.value = ""; return toast(`That video is ${Math.round(secs)} seconds. Keep it to 60 seconds or less.`, "error"); }
+      video = f; showPreview();
+    } });
+    showPreview();
+    return h("div", { class: "builder" },
+      h("label", { class: "field" }, h("span", null, "Video (up to 60 seconds, 50 MB)"), input),
+      h("p", { class: "hint" }, "Film from the side, with your whole body in view. Only signed-in members can watch it."),
+      preview);
+  }
+
   // ---- destination: group / challenge ----
   const dest = h("div", { class: "dest" });
   let groupsCache = null, challengesCache = null;
@@ -180,7 +128,12 @@ export function composerView() {
     try {
       if (!groupsCache) [groupsCache, challengesCache] = await Promise.all([api.myGroups(), api.myActiveChallenges()]);
     } catch { groupsCache = groupsCache || []; challengesCache = challengesCache || []; }
-    const gSel = h("select", { class: "input", onchange: e => { st.groupId = e.target.value; } },
+    const gSel = h("select", { class: "input", onchange: e => {
+      const wasText = groupOnly(st.kind);
+      st.groupId = e.target.value;
+      drawSeg();
+      if (wasText && st.kind !== "text") { drawKind(); drawDest(); }
+    } },
       h("option", { value: "" }, "Everyone"),
       groupsCache.map(g => h("option", { value: g.id, selected: st.groupId === g.id }, "Group: " + g.name)));
     const parts = [h("label", { class: "mini grow" }, h("span", null, "Post to"), gSel)];
@@ -202,19 +155,27 @@ export function composerView() {
       const post = { kind: st.kind, body: body.value.trim(), group_id: st.groupId || null, challenge_id: null };
       if (st.kind === "text") {
         if (!post.body) return toast("Write something first", "error");
+      } else if (st.kind === "formcheck") {
+        if (!video) return toast("Choose a video first", "error");
+        if (!st.groupId) return toast("Form checks go in a group", "error");
+        submit.disabled = true; submit.textContent = "Uploading…";
+        let path = null;
+        try {
+          path = await api.uploadVideo(video);
+          const { id } = await api.createPost({ ...post, video_path: path });
+          freePreview();
+          toast("Posted! Your group can now weigh in. 🎥");
+          navigate("/post/" + id, { replace: true });
+        } catch (err) {
+          if (path) api.removeVideo(path).catch(() => {});
+          toast(/bucket|video_path|formcheck|not found/i.test(err.message || "") ? "Run migration 011_form_checks.sql in Supabase first." : errMsg(err), "error");
+          submit.disabled = false; submit.textContent = "Post";
+        }
+        return;
       } else if (st.kind === "workout") {
-        const exercises = st.exercises.map(ex => {
-          const name = ex.name.trim();
-          if (ex.type === "cardio") {
-            const m = Number(ex.cardio.minutes) || null, d = Number(ex.cardio.distance) || null;
-            return (name || m || d) ? { name: name || "Cardio", cardio: { minutes: m, distance: d, distUnit: st.distUnit } } : null;
-          }
-          const sets = ex.sets.map(s => ({ reps: Math.max(0, Math.round(Number(s.reps) || 0)), weight: Math.max(0, Number(s.weight) || 0) }))
-            .filter(s => s.reps || s.weight).slice(0, 30);
-          return (name || sets.length) ? { name: name || "Exercise", sets } : null;
-        }).filter(Boolean).slice(0, 30);
-        if (!exercises.length) return toast("Add at least one exercise", "error");
-        post.workout = { title: st.title.trim().slice(0, 60) || null, unit: st.unit, distUnit: st.distUnit, exercises };
+        const res = wf.serialize();
+        if (res.error) return toast(res.error, "error");
+        post.workout = res.workout;
         post.challenge_id = st.challengeId || null;
       } else {
         const w = Number(st.pr.weight) || 0, r = Math.round(Number(st.pr.reps) || 0);
@@ -225,6 +186,18 @@ export function composerView() {
       submit.disabled = true; submit.textContent = "Posting…";
       try {
         const { id } = await api.createPost(post);
+        if (post.workout) {
+          // Workouts shared as posts also go in the training log
+          try {
+            const w = post.workout;
+            await api.addToDay(todayISO(), w.exercises.map(ex => ({ ...ex, category: entryCategory(ex) })),
+              post.body.slice(0, 1000), { unit: w.unit, distUnit: w.distUnit });
+          } catch (err) {
+            toast("Posted, but it couldn't be added to your training log: " + errMsg(err), "error");
+            navigate("/post/" + id, { replace: true });
+            return;
+          }
+        }
         toast("Posted! 🎉");
         navigate("/post/" + id, { replace: true });
       } catch (err) {
@@ -232,7 +205,7 @@ export function composerView() {
         submit.disabled = false; submit.textContent = "Post";
       }
     }
-  }, seg, kindArea, h("label", { class: "field" }, body, counter), dest, submit);
+  }, seg, textHint, kindArea, h("label", { class: "field" }, body, counter), dest, submit);
 
   drawSeg(); drawKind(); drawDest();
   return h("div", { class: "page" },

@@ -25,6 +25,10 @@ export function adminView() {
       what = "Post (" + r.post.kind + ")"; preview = r.post.body || "(workout / PR with no caption)";
       removeFn = () => api.deletePost(r.post.id); link = "#/post/" + r.post.id;
       offender = { id: r.post.author_id, username: r.post.author && r.post.author.username };
+    } else if (r.review) {
+      what = "Gym review"; preview = r.review.body;
+      removeFn = () => api.deleteReview(r.review.id);   // gyms tab removed: no page to link to
+      offender = r.target_user ? { id: r.target_user.id, username: r.target_user.username } : { id: r.review.author_id };
     } else if (r.target_user) {
       what = "User"; preview = "@" + r.target_user.username; link = "#/u/" + r.target_user.username;
       offender = { id: r.target_user.id, username: r.target_user.username };

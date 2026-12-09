@@ -37,6 +37,15 @@ export function profileView({ username }) {
       ]);
     } }, icon("more"));
 
+    // Weekly goal + streak (personal, not a ranking); hidden without a goal
+    const goalLine = h("div", { class: "profile-goal", hidden: true });
+    api.weekProgress(p.id).then(g => {
+      if (!g || !g.goal) return;
+      goalLine.replaceChildren(...[
+        g.streak ? h("span", { class: "streak-chip" }, `🔥 ${g.streak}-week streak`) : null,
+        h("span", { class: "muted small" }, `Goal: ${g.goal}× a week · ${g.this_week} this week`)].filter(Boolean));
+      goalLine.hidden = false;
+    }).catch(() => {});
     const header = h("section", { class: "card profile-head" },
       avatar(p, 84),
       h("div", { class: "profile-info" },
@@ -44,9 +53,12 @@ export function profileView({ username }) {
         h("p", { class: "muted" }, "@" + p.username),
         p.bio ? h("p", { class: "bio" }, p.bio) : null,
         h("div", { class: "stats" },
+          isMe ? h("a", { class: "stat", href: "#/train" }, h("b", null, p.workout_total || 0), h("span", null, "workouts"))
+               : stat(p.workout_total || 0, "workouts"),
           stat(p.post_count, "posts"), stat(p.pr_count, "PRs shared"),
           h("div", { class: "stat" }, followers, h("span", null, "followers")),
           stat(p.following_count, "following")),
+        goalLine,
         h("div", { class: "row" },
           isMe ? h("a", { class: "btn ghost", href: "#/settings" }, "Edit profile") : [followBtn, moreBtn])));
 

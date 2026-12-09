@@ -5,13 +5,9 @@ import { session } from "./auth.js";
 const me = () => session.user && session.user.id;
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
-export const REACTIONS = [
-  { kind: "strong", emoji: "💪", label: "Strong" },
-  { kind: "fire",   emoji: "🔥", label: "Fire" },
-  { kind: "clap",   emoji: "👏", label: "Clap" },
-  { kind: "love",   emoji: "❤️", label: "Love" }
-];
-export const reactionEmoji = k => (REACTIONS.find(r => r.kind === k) || {}).emoji || "👍";
+// The only reaction is a like (thumbs up). Older reactions (strong/fire/clap/love) are
+// turned into likes by migration 012; until it runs they still count as likes here.
+export const LIKE = "like";
 
 // ---------- Feed & posts ----------
 export const PAGE = 20;
@@ -32,6 +28,24 @@ export async function feed({ scope = "all", authorId, groupId, challengeId, befo
   return ok(await q);
 }
 
+// Explore: the most recent workouts other people shared publicly (not in groups/challenges).
+// Up to EXPLORE_MAX; the page filters them by body part and sorts them.
+export const EXPLORE_MAX = 300;
+export async function exploreWorkouts() {
+  const out = [];
+  let before = null;
+  while (out.length < EXPLORE_MAX) {
+    let q = sb.from("feed_posts").select("*").eq("kind", "workout").is("group_id", null).is("challenge_id", null)
+      .neq("author_id", me()).order("created_at", { ascending: false }).limit(100);
+    if (before) q = q.lt("created_at", before);
+    const rows = ok(await q) || [];
+    out.push(...rows);
+    if (rows.length < 100) break;
+    before = rows[rows.length - 1].created_at;
+  }
+  return out;
+}
+
 export async function getPost(id) {
   return ok(await sb.from("feed_posts").select("*").eq("id", id).maybeSingle());
 }
@@ -42,7 +56,32 @@ export async function createPost(post) {
 export async function updatePostBody(id, body) {
   ok(await sb.from("posts").update({ body, edited_at: new Date().toISOString() }).eq("id", id));
 }
-export async function deletePost(id) { ok(await sb.from("posts").delete().eq("id", id)); }
+// Also removes a form-check video from storage (owner or admin may delete it)
+export async function deletePost(id) {
+  const rows = ok(await sb.from("posts").delete().eq("id", id).select("*")) || [];
+  for (const r of rows) if (r.video_path) await removeVideo(r.video_path).catch(() => {});
+}
+
+// ---------- Form-check videos (migration 011, storage bucket "form-checks") ----------
+export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+export const VIDEO_MAX_SECONDS = 60;
+const VIDEO_EXT = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
+export const videoTypeOk = type => !!VIDEO_EXT[type];
+// Uploads to <my id>/<random>.<ext>; returns the storage path
+export async function uploadVideo(file) {
+  const path = `${me()}/${crypto.randomUUID()}.${VIDEO_EXT[file.type]}`;
+  ok(await sb.storage.from("form-checks").upload(path, file, { contentType: file.type, upsert: false }));
+  return path;
+}
+export async function removeVideo(path) { ok(await sb.storage.from("form-checks").remove([path])); }
+const urlCache = new Map();   // path -> { url, until }
+export async function videoUrl(path) {
+  const hit = urlCache.get(path);
+  if (hit && hit.until > Date.now()) return hit.url;
+  const { signedUrl } = ok(await sb.storage.from("form-checks").createSignedUrl(path, 3600));
+  urlCache.set(path, { url: signedUrl, until: Date.now() + 50 * 60 * 1000 });
+  return signedUrl;
+}
 
 // ---------- Comments ----------
 export async function comments(postId) {
@@ -54,13 +93,14 @@ export async function addComment(postId, body) {
 export async function deleteComment(id) { ok(await sb.from("comments").delete().eq("id", id)); }
 
 // ---------- Reactions (target = { post_id } or { comment_id }) ----------
-export async function setReaction(target, kind, on) {
+export async function setLike(target, on) {
   if (on) {
-    const { error } = await sb.from("reactions").insert({ ...target, kind, user_id: me() });
-    if (error && error.code !== "23505") throw error;   // 23505 = already reacted
+    const { error } = await sb.from("reactions").insert({ ...target, kind: LIKE, user_id: me() });
+    if (error && error.code !== "23505") throw error;   // 23505 = already liked
   } else {
+    // removes the like (and any older-style reaction) this person left here
     const col = target.post_id ? "post_id" : "comment_id";
-    ok(await sb.from("reactions").delete().eq("user_id", me()).eq(col, target[col]).eq("kind", kind));
+    ok(await sb.from("reactions").delete().eq("user_id", me()).eq(col, target[col]));
   }
 }
 
@@ -128,12 +168,78 @@ export async function leaveChallenge(id) {
 export async function leaderboard(id) {
   return ok(await sb.from("challenge_leaderboard").select("*").eq("challenge_id", id).order("progress", { ascending: false }).limit(200));
 }
+// Team challenges (migration 010): each participant's amount from their training log
+export async function teamProgress(id) {
+  return ok(await sb.rpc("challenge_team_progress", { cid: id })) || [];
+}
 export async function myActiveChallenges() {
   const rows = ok(await sb.from("challenge_participants").select("challenges(id, title, starts_on, ends_on)").eq("user_id", me()));
   const today = new Date().toISOString().slice(0, 10);
   return rows.map(r => r.challenges).filter(c => c && c.ends_on >= today);
 }
 export async function deleteChallenge(id) { ok(await sb.from("challenges").delete().eq("id", id)); }
+
+// ---------- Training log ----------
+// One row per day: { id, performed_on, exercises: [...], notes, unit, dist_unit }
+export async function workoutsInRange(from, to) {
+  return ok(await sb.from("workouts").select("*").eq("user_id", me())
+    .gte("performed_on", from).lte("performed_on", to).order("performed_on"));
+}
+export async function getDay(date) {
+  return ok(await sb.from("workouts").select("*").eq("user_id", me()).eq("performed_on", date).maybeSingle());
+}
+// Saves a day's log. Inserts, updates, or deletes the row when it has no exercises.
+// Returns the saved row (or null when deleted).
+export async function saveDay({ id, performed_on, exercises, notes = "", unit = "lb", dist_unit = "mi" }) {
+  if (!exercises.length) {
+    if (id) ok(await sb.from("workouts").delete().eq("id", id));
+    else ok(await sb.from("workouts").delete().eq("user_id", me()).eq("performed_on", performed_on));
+    return null;
+  }
+  if (id) return ok(await sb.from("workouts").update({ exercises, notes, unit, dist_unit }).eq("id", id).select("*").single());
+  const { data, error } = await sb.from("workouts")
+    .insert({ user_id: me(), performed_on, exercises, notes, unit, dist_unit }).select("*").single();
+  if (!error) return data;
+  if (error.code !== "23505") throw error;
+  // Already a row for that day (e.g. saved from another tab): update it instead
+  const row = await getDay(performed_on);
+  return ok(await sb.from("workouts").update({ exercises, notes, unit, dist_unit }).eq("id", row.id).select("*").single());
+}
+// Appends exercises to a day's log (used when a workout is shared from the composer)
+export async function addToDay(date, exercises, notes = "", units = {}) {
+  const row = await getDay(date);
+  const all = [...(row ? row.exercises : []), ...exercises].slice(0, 60);
+  const mergedNotes = [row && row.notes, notes].filter(Boolean).join("\n\n").slice(0, 1000);
+  return saveDay({ id: row && row.id, performed_on: date, exercises: all, notes: mergedNotes,
+    unit: (row && row.unit) || units.unit, dist_unit: (row && row.dist_unit) || units.distUnit });
+}
+
+// ---------- Bodyweight (private: one entry per day) ----------
+// Rows: { id, measured_on, weight, unit }
+export async function bodyweights() {
+  return ok(await sb.from("bodyweights").select("id, measured_on, weight, unit").eq("user_id", me()).order("measured_on"));
+}
+export async function saveBodyweight({ measured_on, weight, unit }) {
+  return ok(await sb.from("bodyweights").upsert({ user_id: me(), measured_on, weight, unit }, { onConflict: "user_id,measured_on" })
+    .select("id, measured_on, weight, unit").single());
+}
+export async function deleteBodyweight(id) { ok(await sb.from("bodyweights").delete().eq("id", id)); }
+// ---------- Weekly goal + streak (migration 008) ----------
+const localToday = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+// { this_week, goal (null = none), streak } for any user
+export async function weekProgress(uid = me()) {
+  const rows = ok(await sb.rpc("week_progress", { uid, p_today: localToday() }));
+  return (rows && rows[0]) || null;
+}
+export async function setWeeklyGoal(goal) {
+  ok(await sb.from("profiles").update({ weekly_goal: goal || null }).eq("id", me()));
+}
+
+// Me + people I follow: who trained on `day` (body parts only)
+export async function crewToday(day) { return ok(await sb.rpc("crew_today", { p_day: day })) || []; }
+
+// ---------- Gym reviews (Gyms tab removed; kept so Moderation can clear old reports) ----------
+export async function deleteReview(id) { ok(await sb.from("gym_reviews").delete().eq("id", id)); }
 
 // ---------- Notifications ----------
 export async function notifications() {
@@ -169,10 +275,11 @@ export async function myBlocks() {
 
 // Admin
 export async function openReports() {
-  return ok(await sb.from("reports")
-    .select("*, reporter:profiles!reports_reporter_fk(username), target_user:profiles!reports_user_fk(id, username, display_name)," +
-            " post:posts(id, kind, body, author_id, author:profiles(username)), comment:comments(id, body, post_id, author_id, author:profiles(username))")
-    .eq("status", "open").order("created_at", { ascending: true }).limit(100));
+  const base = "*, reporter:profiles!reports_reporter_fk(username), target_user:profiles!reports_user_fk(id, username, display_name)," +
+               " post:posts(id, kind, body, author_id, author:profiles(username)), comment:comments(id, body, post_id, author_id, author:profiles(username))";
+  const q = sel => sb.from("reports").select(sel).eq("status", "open").order("created_at", { ascending: true }).limit(100);
+  const res = await q(base + ", review:gym_reviews(id, body, gym_id, author_id)");
+  return ok(res.error ? await q(base) : res);   // gym_reviews missing = migration 005 not run yet
 }
 export async function resolveReport(id) {
   ok(await sb.from("reports").update({ status: "resolved", resolved_by: me() }).eq("id", id));

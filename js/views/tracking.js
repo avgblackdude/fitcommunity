@@ -1,0 +1,160 @@
+// Personal › Tracking: progression for bodyweight and every lift
+// (heaviest set and total volume per day; max reps for bodyweight-only moves).
+import { h, icon, spinner, toast, errMsg, confirmDialog, fmtNum, todayISO, debounce } from "../ui.js";
+import { onLeave } from "../router.js";
+import * as api from "../api.js";
+import { CATEGORIES } from "../exercises.js";
+import { daysAgoISO, longDate, shortDate, plural, signed, toUnit, displayUnit, catTag, buildLifts } from "../personal.js";
+import { lineChart, sparkline, rangeToggle, inRange } from "../chart.js";
+
+const rowDate = iso => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric" });
+const METRICS = { top: "Heaviest set", volume: "Volume", reps: "Max reps" };
+
+export function trackingView() {
+  let unit = displayUnit();
+  let workouts = [], weights = [], lifts = [];
+  let bwRange = localStorage.getItem("fc.bwRange") || "3m";
+  let liftRange = localStorage.getItem("fc.liftRange") || "all";
+  let metric = "top";
+  let selectedKey = null;
+  let filterText = "", filterCat = "All", showAllWeights = false;
+
+  const bwBox = h("section", { class: "card trk" }, spinner());
+  const liftBox = h("section", { class: "card trk" }, spinner());
+  const listBox = h("section", { class: "card trk" });
+
+  const widthOf = el => Math.max(260, (el.clientWidth || 632) - 32);
+  const tile = (value, label) => h("div", { class: "trk-stat" }, h("b", null, value), h("span", null, label));
+
+  // ---------------- Bodyweight ----------------
+  function drawBodyweight() {
+    const head = h("div", { class: "trk-head" }, h("h2", null, icon("scale", 20), "Bodyweight"),
+      weights.length > 1 ? rangeToggle(bwRange, k => { bwRange = k; localStorage.setItem("fc.bwRange", k); drawBodyweight(); }) : null);
+    if (!weights.length) {
+      bwBox.replaceChildren(head, h("p", { class: "muted" }, "No weigh-ins yet. Log your bodyweight in the ",
+        h("a", { href: "#/train" }, "Training"), " tab and your progress will show up here."));
+      return;
+    }
+    const pts = weights.map(r => ({ d: r.measured_on, v: Math.round(toUnit(r.weight, r.unit, unit) * 10) / 10 }));
+    const cur = pts[pts.length - 1];
+    const monthAgo = [...pts].reverse().find(p => p.d <= daysAgoISO(30));
+    const shown = inRange(pts, bwRange);
+    const stats = h("div", { class: "trk-stats" },
+      tile(`${fmtNum(cur.v)} ${unit}`, "Current · " + shortDate(cur.d)),
+      monthAgo ? tile(`${signed(cur.v - monthAgo.v)} ${unit}`, "Last 30 days") : null,
+      pts.length > 1 ? tile(`${signed(cur.v - pts[0].v)} ${unit}`, "Since " + shortDate(pts[0].d)) : null);
+    const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(bwBox), unit, label: "Bodyweight" })
+      : h("p", { class: "muted center" }, pts.length < 2 ? "Log at least two weigh-ins to see your trend." : "No weigh-ins in this range. Try a longer one.");
+
+    const desc = [...weights].reverse();
+    const list = (showAllWeights ? desc : desc.slice(0, 5)).map((r, i) => {
+      const prev = desc[desc.indexOf(r) + 1];
+      const v = toUnit(r.weight, r.unit, unit), diff = prev ? v - toUnit(prev.weight, prev.unit, unit) : null;
+      return h("div", { class: "trk-row" },
+        h("span", null, rowDate(r.measured_on)),
+        h("span", { class: "row" }, h("b", null, `${fmtNum(v)} ${unit}`),
+          h("span", { class: "trk-diff", title: "Change from the previous weigh-in" }, diff == null ? "" : signed(diff)),
+          h("button", { type: "button", class: "icon-btn small", "aria-label": `Delete weigh-in for ${longDate(r.measured_on)}`, onclick: async () => {
+            if (!(await confirmDialog(`Delete your weigh-in for ${longDate(r.measured_on)}?`, { ok: "Delete", danger: true }))) return;
+            try { await api.deleteBodyweight(r.id); weights = weights.filter(x => x.id !== r.id); drawBodyweight(); toast("Weigh-in deleted"); }
+            catch (e) { toast(errMsg(e), "error"); }
+          } }, icon("close", 16))));
+    });
+    bwBox.replaceChildren(head, stats, chart,
+      h("h3", { class: "trk-sub" }, "Recent weigh-ins"),
+      h("div", { class: "trk-list" }, list),
+      desc.length > 5 ? h("button", { type: "button", class: "btn ghost small", onclick: () => { showAllWeights = !showAllWeights; drawBodyweight(); } },
+        showAllWeights ? "Show fewer" : `Show all ${desc.length}`) : null);
+  }
+
+  // ---------------- Selected lift ----------------
+  function drawLift() {
+    const head = h("div", { class: "trk-head" }, h("h2", null, icon("trend", 20), "Lift progress"));
+    if (!lifts.length) {
+      liftBox.replaceChildren(head, h("p", { class: "muted" }, "No lifts logged yet. Add exercises with sets in the ",
+        h("a", { href: "#/train" }, "Training"), " tab to track your progress."));
+      return;
+    }
+    const lift = lifts.find(l => l.key === selectedKey) || lifts[0];
+    selectedKey = lift.key;
+    const metrics = lift.bodyweightOnly ? ["reps"] : ["top", "volume"];
+    if (!metrics.includes(metric)) metric = metrics[0];
+    const u = metric === "reps" ? "reps" : unit;
+    const all = lift.days.map(d => ({ d: d.d, v: d[metric] }));
+    const shown = inRange(all, liftRange);
+    const best = all.reduce((b, p) => p.v > b.v ? p : b, all[0]);
+    const latest = all[all.length - 1];
+
+    const metricSeg = metrics.length > 1 ? h("div", { class: "seg", role: "tablist", "aria-label": "Measure" }, metrics.map(m => h("button", {
+      type: "button", class: "seg-btn" + (metric === m ? " on" : ""), role: "tab", "aria-selected": String(metric === m),
+      onclick: () => { metric = m; drawLift(); }
+    }, METRICS[m]))) : h("span", { class: "muted small" }, "Bodyweight exercise · tracking max reps");
+
+    const stats = h("div", { class: "trk-stats" },
+      tile(`${fmtNum(best.v)} ${u}`, `Best · ${shortDate(best.d)}`),
+      tile(`${fmtNum(latest.v)} ${u}`, `Latest · ${shortDate(latest.d)}`),
+      shown.length > 1 ? tile(`${signed(shown[shown.length - 1].v - shown[0].v)} ${u}`, "Change in range") : tile(plural(all.length, "session"), "Logged"));
+
+    const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(liftBox), unit: u, label: `${lift.name} ${METRICS[metric].toLowerCase()}` })
+      : h("p", { class: "muted center" }, all.length < 2 ? "Log this lift again to see your progress." : "Only one session in this range. Try a longer one.");
+
+    liftBox.replaceChildren(head,
+      h("div", { class: "trk-lift-name" }, h("h3", null, lift.name), catTag(lift.category), h("span", { class: "muted small" }, plural(all.length, "session"))),
+      h("div", { class: "trk-controls" }, metricSeg, rangeToggle(liftRange, k => { liftRange = k; localStorage.setItem("fc.liftRange", k); drawLift(); })),
+      stats, chart);
+  }
+
+  // ---------------- All lifts ----------------
+  function drawList() {
+    if (!lifts.length) { listBox.replaceChildren(); listBox.hidden = true; return; }
+    listBox.hidden = false;
+    const cats = ["All", ...CATEGORIES.filter(c => lifts.some(l => l.category === c)), ...(lifts.some(l => l.category === "Other") ? ["Other"] : [])];
+    const t = filterText.trim().toLowerCase();
+    const items = lifts.filter(l => (filterCat === "All" || l.category === filterCat) && (!t || l.key.includes(t)));
+    const search = h("input", { class: "input", type: "search", placeholder: "Search your lifts", "aria-label": "Search your lifts", value: filterText,
+      oninput: debounce(e => { filterText = e.target.value; drawList(); listBox.querySelector("input").focus(); }, 200) });
+    listBox.replaceChildren(
+      h("div", { class: "trk-head" }, h("h2", null, "All lifts"), h("span", { class: "muted small" }, plural(lifts.length, "lift"))),
+      search,
+      h("div", { class: "picker-chips", role: "tablist" }, cats.map(c => h("button", {
+        type: "button", class: "picker-chip" + (filterCat === c ? " on" : ""), role: "tab", "aria-selected": String(filterCat === c),
+        onclick: () => { filterCat = c; drawList(); }
+      }, c))),
+      items.length ? h("div", { class: "trk-list" }, items.map(l => {
+        const m = l.bodyweightOnly ? "reps" : "top", u = l.bodyweightOnly ? "reps" : unit;
+        const pts = l.days.map(d => ({ d: d.d, v: d[m] }));
+        const best = Math.max(...pts.map(p => p.v)), latest = pts[pts.length - 1].v;
+        return h("button", { type: "button", class: "trk-lift" + (l.key === selectedKey ? " on" : ""), onclick: () => {
+          selectedKey = l.key; drawLift(); drawList(); liftBox.scrollIntoView({ behavior: "smooth", block: "start" });
+        } },
+          h("span", { class: "trk-lift-main" }, h("b", null, l.name),
+            h("span", { class: "muted small" }, `${plural(l.days.length, "session")} · last ${shortDate(l.last)}`)),
+          sparkline(pts),
+          h("span", { class: "trk-lift-nums" }, h("b", null, `${fmtNum(latest)} ${u}`), h("span", { class: "muted small" }, `best ${fmtNum(best)}`)));
+      })) : h("p", { class: "muted center" }, "No lifts match."));
+  }
+
+  function drawAll() { lifts = buildLifts(workouts, unit); drawBodyweight(); drawLift(); drawList(); }
+
+  const unitSel = h("select", { class: "input unit-sel", "aria-label": "Weight unit", onchange: e => {
+    unit = e.target.value; localStorage.setItem("fc.unit", unit); drawAll();
+  } }, h("option", { value: "lb", selected: unit === "lb" }, "lb"), h("option", { value: "kg", selected: unit === "kg" }, "kg"));
+
+  const page = h("div", { class: "page" },
+    h("div", { class: "page-head" }, h("h1", null, "Tracking"), unitSel),
+    bwBox, liftBox, listBox);
+
+  const onResize = debounce(() => { if (workouts.length || weights.length) { drawBodyweight(); drawLift(); } }, 250);
+  window.addEventListener("resize", onResize);
+  onLeave(() => window.removeEventListener("resize", onResize));
+
+  (async () => {
+    const [w, b] = await Promise.allSettled([api.workoutsInRange("2000-01-01", todayISO()), api.bodyweights()]);
+    if (w.status === "fulfilled") workouts = w.value;
+    if (b.status === "fulfilled") weights = b.value;
+    drawAll();
+    if (w.status === "rejected") liftBox.replaceChildren(h("p", { class: "error-text" }, errMsg(w.reason)));
+    if (b.status === "rejected") bwBox.replaceChildren(h("h2", null, "Bodyweight"), h("p", { class: "error-text" }, errMsg(b.reason)));
+  })();
+  return page;
+}

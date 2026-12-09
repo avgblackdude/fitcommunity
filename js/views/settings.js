@@ -3,6 +3,24 @@ import { navigate } from "../router.js";
 import { session, refreshProfile, logOut, setNewPassword } from "../auth.js";
 import * as api from "../api.js";
 import { applyTheme } from "../theme.js";
+import { goalSelect } from "../goal.js";
+import { REST_CHOICES, restEnabled, restSeconds, restLabel, stopRest } from "../restTimer.js";
+
+// Rest timer: on/off + length (starts automatically when a set is added in Training)
+function restPrefs() {
+  const lenSel = h("select", { class: "input", disabled: !restEnabled(), onchange: e => localStorage.setItem("fc.restSecs", e.target.value) },
+    REST_CHOICES.map(s => h("option", { value: s, selected: restSeconds() === s }, restLabel(s))));
+  const toggle = h("input", { type: "checkbox", class: "switch", checked: restEnabled(), onchange: e => {
+    localStorage.setItem("fc.restOn", e.target.checked ? "1" : "0");
+    lenSel.disabled = !e.target.checked;
+    if (!e.target.checked) stopRest();
+  } });
+  return h("div", { class: "rest-pref" },
+    h("label", { class: "switch-row" },
+      h("span", null, h("b", null, "Rest timer"), h("small", { class: "muted" }, "Starts automatically when you add a set")),
+      toggle),
+    h("label", { class: "field" }, h("span", null, "Rest length"), lenSel));
+}
 
 export function settingsView() {
   const p = session.profile || {};
@@ -20,7 +38,10 @@ export function settingsView() {
     }
   },
     h("h2", null, "Profile"),
-    h("div", { class: "row" }, avatar(p, 56), h("div", null, h("b", null, displayName(p)), h("div", { class: "muted" }, "@" + (p.username || "")))),
+    h("div", { class: "row settings-me" },
+      h("a", { href: "#/u/" + p.username, class: "row settings-me-link", "aria-label": "View your profile" },
+        avatar(p, 56), h("div", null, h("b", null, displayName(p)), h("div", { class: "muted" }, "@" + (p.username || "")))),
+      h("a", { href: "#/u/" + p.username, class: "btn ghost" }, "View profile")),
     h("label", { class: "field" }, h("span", null, "Display name"), dn),
     h("label", { class: "field" }, h("span", null, "Bio"), bio),
     saveBtn);
@@ -32,11 +53,20 @@ export function settingsView() {
     ["lb", "kg"].map(u => h("option", { value: u, selected: (localStorage.getItem("fc.unit") || "lb") === u }, u)));
   const distSel = h("select", { class: "input", onchange: e => localStorage.setItem("fc.dist", e.target.value) },
     ["mi", "km"].map(u => h("option", { value: u, selected: (localStorage.getItem("fc.dist") || "mi") === u }, u)));
+  // Weekly goal lives on the profile (others see your streak)
+  const goalField = h("label", { class: "field", hidden: true }, h("span", null, "Weekly training goal"));
+  api.weekProgress().then(p => {
+    if (!p) return;
+    goalField.append(goalSelect(p.goal || null), h("small", { class: "hint" }, "Hit it week after week to build a streak on your profile."));
+    goalField.hidden = false;
+  }).catch(() => {});   // migration 008 not run yet
   const prefs = h("div", { class: "card" }, h("h2", null, "Preferences"),
+    goalField,
     h("label", { class: "field" }, h("span", null, "Theme"), themeSel),
     h("div", { class: "row" },
       h("label", { class: "field grow" }, h("span", null, "Default weight unit"), unitSel),
-      h("label", { class: "field grow" }, h("span", null, "Distance unit"), distSel)));
+      h("label", { class: "field grow" }, h("span", null, "Distance unit"), distSel)),
+    restPrefs());
 
   // Blocked users
   const blockedList = h("div", null, spinner());

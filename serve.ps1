@@ -1,4 +1,4 @@
-# Local test server for FitCommunity (no installs needed).
+# Local test server for LiftScroller (no installs needed).
 # Easiest: double-click start.cmd in this folder.
 #   or: powershell -ExecutionPolicy Bypass -File serve.ps1
 # Opens http://localhost:5500 (or the next free port). Close the window to stop.
@@ -8,7 +8,7 @@ $root = [IO.Path]::GetFullPath($PSScriptRoot + [IO.Path]::DirectorySeparatorChar
 $mime = @{
   ".html" = "text/html; charset=utf-8"; ".js" = "text/javascript; charset=utf-8"; ".css" = "text/css; charset=utf-8"
   ".json" = "application/json"; ".webmanifest" = "application/manifest+json"; ".svg" = "image/svg+xml"
-  ".png" = "image/png"; ".ico" = "image/x-icon"; ".md" = "text/plain; charset=utf-8"; ".sql" = "text/plain; charset=utf-8"
+  ".png" = "image/png"; ".ttf" = "font/ttf"; ".woff2" = "font/woff2"; ".ico" = "image/x-icon"; ".md" = "text/plain; charset=utf-8"; ".sql" = "text/plain; charset=utf-8"
 }
 
 # Use the requested port, or the next free one if another program already has it
@@ -27,7 +27,7 @@ if (-not $listener) {
 
 $url = "http://localhost:$Port/"
 Write-Host ""
-Write-Host "  FitCommunity is running at $url" -ForegroundColor Green
+Write-Host "  LiftScroller is running at $url" -ForegroundColor Green
 if ($Port -ne 5500) {
   Write-Host "  NOTE: port 5500 was busy, so this uses port $Port." -ForegroundColor Yellow
   Write-Host "  Add $url to Supabase -> Authentication -> URL Configuration -> Redirect URLs." -ForegroundColor Yellow

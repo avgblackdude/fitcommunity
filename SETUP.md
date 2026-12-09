@@ -1,4 +1,4 @@
-# Setting up FitCommunity
+# Setting up LiftScroller
 
 Setup takes about 15 minutes. Everything here runs on free plans.
 
@@ -11,6 +11,18 @@ Setup takes about 15 minutes. Everything here runs on free plans.
 3. In the left menu, open **SQL Editor**, then **New query**.
 4. Open `supabase/schema.sql` from this folder, copy **all** of it, paste it into the editor, and click **Run**. You should see "Success. No rows returned".
    - Run it only **once**. Running it again will show "already exists" errors.
+   - **Set up the database before the Train/rank feature was added?** Also run `supabase/migrations/002_workout_log.sql` once the same way. It adds the workout log and copies in workouts you had already posted. It is safe to run again.
+   - **Then run `supabase/migrations/003_day_log.sql`** the same way. It switches the log to one entry per day (the calendar view) and merges any days that had several workouts. It is also safe to run again.
+   - **Then run `supabase/migrations/004_social_cards.sql`** the same way. It powers the "Trained today" row on the Social tab. It is also safe to run again.
+   - `supabase/migrations/005_gyms.sql` is **no longer needed**: it was for the Gyms tab, which has been removed. If you already ran it, leave it as is.
+   - **Then run `supabase/migrations/006_bodyweight.sql`** the same way. It adds bodyweight logging (Personal › Training) and the bodyweight chart in Personal › Tracking. It is also safe to run again.
+   - **Then run these four, in order, the same way.** Each one is safe to run again.
+     - `supabase/migrations/008_weekly_goal.sql` adds the weekly goal and streak (Training, Profile, Settings).
+     - `supabase/migrations/009_recap.sql` lets you share the weekly recap card to the feed.
+     - `supabase/migrations/010_team_challenges.sql` adds team challenges: sessions, total volume, or one lift.
+     - `supabase/migrations/011_form_checks.sql` adds form-check video posts in groups. It creates the private Storage bucket `form-checks`, with a 50 MB limit and MP4/MOV/WebM only.
+     - `supabase/migrations/012_likes_only.sql` replaces the emoji reactions with a single like (thumbs up). Existing reactions become likes. **Until it's run, new likes fail.**
+   - PR detection and the "Do this workout" button need no migration.
 
 ## 2. Connect the app to it
 1. In Supabase, go to **Project Settings → API**. On newer dashboards, use the **Connect** button at the top instead.
@@ -67,7 +79,9 @@ Open your published address on the phone:
   - 30 comments per 10 minutes
   - 10 reports per day
   - 3 new groups per day
+  - Workout days can be added or edited for the last 7 days only
 
   To change them, edit `enforce_rate_limit` in `schema.sql` and re-run just that function in the SQL Editor.
+- **Exercises:** the exercise list and body-part colors are in `js/exercises.js`.
 - **Renaming the app:** change `APP_NAME` in `js/config.js`, the `name` and `short_name` in `manifest.webmanifest`, and `<title>` in `index.html`.
 - **After you change any files** on a live site, bump `CACHE` in `sw.js` (e.g. `fc-shell-v2`) so installed copies pick up the update.

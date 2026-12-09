@@ -1,5 +1,5 @@
 -- =====================================================================
---  FitCommunity database schema
+--  LiftScroller database schema
 --  Run this ONCE in a new Supabase project:
 --  Dashboard -> SQL Editor -> New query -> paste this whole file -> Run
 -- =====================================================================
@@ -559,3 +559,942 @@ grant select on public.feed_posts, public.comment_list, public.profile_cards,
 --  REALTIME: live updates for new posts, comments and notifications
 -- ---------------------------------------------------------------------
 alter publication supabase_realtime add table public.posts, public.comments, public.notifications;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/002_workout_log.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  WORKOUT LOG + RANK TIERS
+--  Already ran schema.sql before this feature existed? Run this whole
+--  file once in Supabase -> SQL Editor. It is safe to run again.
+--  (New projects don't need it: the same SQL is at the end of schema.sql.)
+-- =====================================================================
+
+-- Each workout a user completes. Private: only the owner can read the rows;
+-- everyone can see the COUNTS through the workout_ranks view below.
+create table if not exists public.workouts (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  performed_on date not null default current_date,
+  title        text check (title is null or char_length(title) <= 60),
+  unit         text not null default 'lb' check (unit in ('lb', 'kg')),
+  dist_unit    text not null default 'mi' check (dist_unit in ('mi', 'km')),
+  exercises    jsonb not null check (
+                 jsonb_typeof(exercises) = 'array'
+                 and jsonb_array_length(exercises) between 1 and 30
+                 and pg_column_size(exercises) < 20000),
+  notes        text not null default '' check (char_length(notes) <= 1000),
+  post_id      uuid references public.posts(id) on delete set null,
+  created_at   timestamptz not null default now()
+);
+create index if not exists workouts_user_day_idx on public.workouts (user_id, performed_on desc);
+
+-- Bring in workouts that were already shared as posts (runs before the
+-- date/rate-limit triggers exist, so old dates are allowed here only)
+insert into public.workouts (user_id, performed_on, title, unit, dist_unit, exercises, notes, post_id, created_at)
+select p.author_id, p.created_at::date,
+       left(p.workout->>'title', 60),
+       case when p.workout->>'unit' = 'kg' then 'kg' else 'lb' end,
+       case when p.workout->>'distUnit' = 'km' then 'km' else 'mi' end,
+       p.workout->'exercises', '', p.id, p.created_at
+from public.posts p
+where p.kind = 'workout'
+  and jsonb_typeof(p.workout->'exercises') = 'array'
+  and jsonb_array_length(p.workout->'exercises') between 1 and 30
+  and not exists (select 1 from public.workouts w where w.post_id = p.id);
+
+-- Workouts can be logged for today or up to 7 days back, never the future.
+-- (+1 day allows for time zones ahead of the server's UTC clock.)
+create or replace function public.check_workout_date()
+returns trigger language plpgsql as $$
+begin
+  if new.performed_on < current_date - 7 or new.performed_on > current_date + 1 then
+    raise exception 'RATE_LIMIT: Workouts can only be logged for today or the past 7 days.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists workouts_date_guard on public.workouts;
+create trigger workouts_date_guard before insert on public.workouts
+  for each row execute function public.check_workout_date();
+
+-- Anti-spam limits (same function as in schema.sql, plus the workouts branch)
+create or replace function public.enforce_rate_limit()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if tg_table_name = 'posts' then
+    select count(*) into n from public.posts
+      where author_id = new.author_id and created_at > now() - interval '10 minutes';
+    if n >= 5 then
+      raise exception 'RATE_LIMIT: You can share up to 5 posts every 10 minutes. Take a breather and try again soon.';
+    end if;
+  elsif tg_table_name = 'comments' then
+    select count(*) into n from public.comments
+      where author_id = new.author_id and created_at > now() - interval '10 minutes';
+    if n >= 30 then
+      raise exception 'RATE_LIMIT: You are commenting very fast. Please wait a few minutes.';
+    end if;
+  elsif tg_table_name = 'reports' then
+    select count(*) into n from public.reports
+      where reporter_id = new.reporter_id and created_at > now() - interval '1 day';
+    if n >= 10 then
+      raise exception 'RATE_LIMIT: You have reached the daily limit for reports.';
+    end if;
+  elsif tg_table_name = 'groups' then
+    select count(*) into n from public.groups
+      where created_by = new.created_by and created_at > now() - interval '1 day';
+    if n >= 3 then
+      raise exception 'RATE_LIMIT: You can create up to 3 groups per day.';
+    end if;
+  elsif tg_table_name = 'workouts' then
+    select count(*) into n from public.workouts
+      where user_id = new.user_id and created_at > now() - interval '1 day';
+    if n >= 12 then
+      raise exception 'RATE_LIMIT: You can log up to 12 workouts per day.';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists workouts_rate_limit on public.workouts;
+create trigger workouts_rate_limit before insert on public.workouts
+  for each row execute function public.enforce_rate_limit();
+
+-- Security: owner-only rows
+alter table public.workouts enable row level security;
+revoke all on public.workouts from anon;
+grant select, insert, delete on public.workouts to authenticated;
+revoke update on public.workouts from authenticated;
+grant update (title, notes, exercises) on public.workouts to authenticated;
+
+drop policy if exists "workouts: read your own" on public.workouts;
+create policy "workouts: read your own" on public.workouts for select to authenticated
+  using (user_id = auth.uid());
+drop policy if exists "workouts: log as yourself" on public.workouts;
+create policy "workouts: log as yourself" on public.workouts for insert to authenticated
+  with check (
+    user_id = auth.uid() and not public.is_banned()
+    and (post_id is null or exists (select 1 from public.posts p where p.id = post_id and p.author_id = auth.uid()))
+  );
+drop policy if exists "workouts: edit your own" on public.workouts;
+create policy "workouts: edit your own" on public.workouts for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "workouts: delete your own" on public.workouts;
+create policy "workouts: delete your own" on public.workouts for delete to authenticated
+  using (user_id = auth.uid());
+
+-- Rank counts. At most 2 workouts per day count toward rank.
+-- Deliberately NOT security_invoker: it reads every user's workouts but only
+-- exposes the counts, never the workouts themselves.
+create or replace view public.workout_ranks as
+with per_day as (
+  select w.user_id, w.performed_on, least(count(*), 2)::int as counted
+  from public.workouts w
+  group by w.user_id, w.performed_on
+)
+select pr.id as user_id,
+       coalesce(sum(d.counted), 0)::int as total_counted,
+       coalesce(sum(d.counted) filter (where d.performed_on >= date_trunc('month', current_date)::date), 0)::int as month_counted
+from public.profiles pr
+left join per_day d on d.user_id = pr.id
+group by pr.id;
+
+revoke all on public.workout_ranks from anon;
+grant select on public.workout_ranks to authenticated;
+
+-- Profile cards now include workout counts (new columns go at the end)
+create or replace view public.profile_cards with (security_invoker = true) as
+select pr.id, pr.username, pr.display_name, pr.bio, pr.is_admin, pr.created_at,
+       (select count(*) from public.posts p where p.author_id = pr.id)::int                      as post_count,
+       (select count(*) from public.posts p where p.author_id = pr.id and p.kind = 'pr')::int    as pr_count,
+       (select count(*) from public.follows f where f.followee_id = pr.id)::int                  as follower_count,
+       (select count(*) from public.follows f where f.follower_id = pr.id)::int                  as following_count,
+       exists (select 1 from public.follows f where f.follower_id = auth.uid() and f.followee_id = pr.id) as is_following,
+       coalesce((select wr.total_counted from public.workout_ranks wr where wr.user_id = pr.id), 0) as workout_total,
+       coalesce((select wr.month_counted from public.workout_ranks wr where wr.user_id = pr.id), 0) as workout_month
+from public.profiles pr;
+
+revoke all on public.profile_cards from anon;
+grant select on public.profile_cards to authenticated;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/003_day_log.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  DAY LOG: one workout row per user per day (Fitness Quest style),
+--  rank = number of days trained, days editable for 7 days.
+--  Run this whole file once in Supabase -> SQL Editor (after 002).
+--  It is safe to run again. New projects don't need it: the same SQL is
+--  at the end of schema.sql.
+-- =====================================================================
+
+-- The edit-window trigger (below) must not block the one-time merge
+drop trigger if exists workouts_edit_window on public.workouts;
+
+-- Drop the old 1-30 exercises limit (a day can hold more exercises)
+do $$
+declare c record;
+begin
+  for c in select conname from pg_constraint
+           where conrelid = 'public.workouts'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) ilike '%exercises%'
+  loop
+    execute format('alter table public.workouts drop constraint %I', c.conname);
+  end loop;
+end $$;
+
+-- Merge several workouts logged on the same day into the earliest one
+with ranked as (
+  select id, user_id, performed_on,
+         row_number() over (partition by user_id, performed_on order by created_at, id) as rn,
+         count(*)     over (partition by user_id, performed_on) as n
+  from public.workouts
+),
+merged as (
+  select r.id,
+         (select jsonb_agg(e.value order by w.created_at, w.id, e.ord)
+            from public.workouts w
+            cross join lateral jsonb_array_elements(w.exercises) with ordinality as e(value, ord)
+           where w.user_id = r.user_id and w.performed_on = r.performed_on) as ex,
+         (select string_agg(btrim(w.notes), E'\n\n' order by w.created_at, w.id)
+            from public.workouts w
+           where w.user_id = r.user_id and w.performed_on = r.performed_on and btrim(w.notes) <> '') as notes
+  from ranked r
+  where r.rn = 1 and r.n > 1
+)
+update public.workouts w
+   set exercises = jsonb_path_query_array(m.ex, '$[0 to 59]'),
+       notes     = left(coalesce(m.notes, ''), 1000)
+  from merged m
+ where w.id = m.id;
+
+delete from public.workouts w
+ using public.workouts k
+ where k.user_id = w.user_id and k.performed_on = w.performed_on
+   and (k.created_at, k.id) < (w.created_at, w.id);
+
+-- One row per user per day
+create unique index if not exists workouts_user_day_unique on public.workouts (user_id, performed_on);
+
+-- New limit: 1-60 exercises per day
+alter table public.workouts add constraint workouts_exercises_check check (
+  jsonb_typeof(exercises) = 'array'
+  and jsonb_array_length(exercises) between 1 and 60
+  and pg_column_size(exercises) < 40000);
+
+-- The day log can also switch weight / distance units
+grant update (title, notes, exercises, unit, dist_unit) on public.workouts to authenticated;
+
+-- Days older than 7 days can't be changed
+create or replace function public.check_workout_edit_window()
+returns trigger language plpgsql as $$
+begin
+  if old.performed_on < current_date - 7 then
+    raise exception 'RATE_LIMIT: Workouts older than 7 days can''t be changed.';
+  end if;
+  return new;
+end $$;
+create trigger workouts_edit_window before update on public.workouts
+  for each row execute function public.check_workout_edit_window();
+
+-- Rank = number of days trained (all-time and this month)
+create or replace view public.workout_ranks as
+select pr.id as user_id,
+       (select count(distinct w.performed_on) from public.workouts w
+         where w.user_id = pr.id)::int as total_counted,
+       (select count(distinct w.performed_on) from public.workouts w
+         where w.user_id = pr.id and w.performed_on >= date_trunc('month', current_date)::date)::int as month_counted
+from public.profiles pr;
+
+revoke all on public.workout_ranks from anon;
+grant select on public.workout_ranks to authenticated;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/004_social_cards.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  SOCIAL: "who trained today" strip + author tier on posts
+--  Run this whole file once in Supabase -> SQL Editor (after 003).
+--  It is safe to run again. New projects don't need it: the same SQL is
+--  at the end of schema.sql.
+-- =====================================================================
+
+-- Me + everyone I follow, with what body parts they trained on p_day.
+-- Exposes exercise names/body parts only (never sets or weights), for one day.
+create or replace function public.crew_today(p_day date)
+returns table (user_id uuid, username text, display_name text, trained boolean, exercises jsonb, post_id uuid)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if p_day < current_date - 1 or p_day > current_date + 1 then
+    raise exception 'RATE_LIMIT: Only today''s activity can be shown.';
+  end if;
+  return query
+  with people as (
+    select auth.uid() as pid
+    union
+    select f.followee_id from public.follows f where f.follower_id = auth.uid()
+  )
+  select pr.id, pr.username, pr.display_name,
+         (w.id is not null),
+         coalesce((select jsonb_agg(jsonb_build_object('name', x.e->>'name', 'category', x.e->>'category', 'cardio', x.e ? 'cardio') order by x.o)
+                     from jsonb_array_elements(w.exercises) with ordinality as x(e, o)), '[]'::jsonb),
+         (select p.id from public.posts p
+           where p.author_id = pr.id and p.kind = 'workout' and p.created_at::date between p_day - 1 and p_day + 1
+           order by p.created_at desc limit 1)
+  from people pe
+  join public.profiles pr on pr.id = pe.pid
+  left join public.workouts w on w.user_id = pr.id and w.performed_on = p_day
+  where pr.id = auth.uid() or (not pr.is_banned and not public.is_blocked_between(pr.id))
+  order by (pr.id = auth.uid()) desc, (w.id is not null) desc,
+           jsonb_array_length(coalesce(w.exercises, '[]'::jsonb)) desc, pr.username
+  limit 100;
+end $$;
+revoke execute on function public.crew_today(date) from public, anon;
+grant execute on function public.crew_today(date) to authenticated;
+
+-- Posts now carry the author's days trained (for the tier badge); new column at the end
+create or replace view public.feed_posts with (security_invoker = true) as
+select p.*,
+       a.username, a.display_name,
+       g.slug  as group_slug,  g.name as group_name,
+       ch.title as challenge_title,
+       (select count(*) from public.comments c where c.post_id = p.id)::int as comment_count,
+       coalesce((select jsonb_object_agg(x.kind, x.n)
+                 from (select r.kind, count(*) as n from public.reactions r where r.post_id = p.id group by r.kind) x),
+                '{}'::jsonb) as reaction_counts,
+       coalesce((select jsonb_agg(r.kind) from public.reactions r where r.post_id = p.id and r.user_id = auth.uid()),
+                '[]'::jsonb) as my_reactions,
+       coalesce((select wr.total_counted from public.workout_ranks wr where wr.user_id = p.author_id), 0) as author_days
+from public.posts p
+join public.profiles a on a.id = p.author_id
+left join public.groups g on g.id = p.group_id
+left join public.challenges ch on ch.id = p.challenge_id;
+
+revoke all on public.feed_posts from anon;
+grant select on public.feed_posts to authenticated;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/005_gyms.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  GYMS: gym locator (OpenStreetMap) + text reviews
+--  Run this whole file once in Supabase -> SQL Editor (after 004).
+--  It is safe to run again. New projects don't need it: the same SQL is
+--  at the end of schema.sql.
+-- =====================================================================
+
+-- Gyms people have opened or reviewed. OSM gyms keep their OpenStreetMap id;
+-- gyms added by members have no OSM id.
+create table if not exists public.gyms (
+  id         uuid primary key default gen_random_uuid(),
+  osm_type   text check (osm_type in ('node', 'way', 'relation')),
+  osm_id     bigint,
+  name       text not null check (char_length(btrim(name)) between 1 and 100),
+  lat        double precision not null check (lat between -90 and 90),
+  lon        double precision not null check (lon between -180 and 180),
+  address    text not null default '' check (char_length(address) <= 200),
+  created_by uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now(),
+  check ((osm_type is null) = (osm_id is null))
+);
+create unique index if not exists gyms_osm_unique on public.gyms (osm_type, osm_id);
+create index if not exists gyms_lat_lon_idx on public.gyms (lat, lon);
+
+-- One text review per person per gym (editable)
+create table if not exists public.gym_reviews (
+  id         uuid primary key default gen_random_uuid(),
+  gym_id     uuid not null references public.gyms(id) on delete cascade,
+  author_id  uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  body       text not null check (char_length(btrim(body)) between 10 and 2000),
+  created_at timestamptz not null default now(),
+  edited_at  timestamptz,
+  unique (gym_id, author_id)
+);
+create index if not exists gym_reviews_gym_idx on public.gym_reviews (gym_id, created_at desc);
+create index if not exists gym_reviews_author_idx on public.gym_reviews (author_id, created_at desc);
+
+-- Reviews can be reported (user_id = the review's author keeps the existing check happy)
+alter table public.reports add column if not exists review_id uuid references public.gym_reviews(id) on delete cascade;
+
+-- Anti-spam limits (same function as before, plus gyms and gym_reviews)
+create or replace function public.enforce_rate_limit()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if tg_table_name = 'posts' then
+    select count(*) into n from public.posts
+      where author_id = new.author_id and created_at > now() - interval '10 minutes';
+    if n >= 5 then
+      raise exception 'RATE_LIMIT: You can share up to 5 posts every 10 minutes. Take a breather and try again soon.';
+    end if;
+  elsif tg_table_name = 'comments' then
+    select count(*) into n from public.comments
+      where author_id = new.author_id and created_at > now() - interval '10 minutes';
+    if n >= 30 then
+      raise exception 'RATE_LIMIT: You are commenting very fast. Please wait a few minutes.';
+    end if;
+  elsif tg_table_name = 'reports' then
+    select count(*) into n from public.reports
+      where reporter_id = new.reporter_id and created_at > now() - interval '1 day';
+    if n >= 10 then
+      raise exception 'RATE_LIMIT: You have reached the daily limit for reports.';
+    end if;
+  elsif tg_table_name = 'groups' then
+    select count(*) into n from public.groups
+      where created_by = new.created_by and created_at > now() - interval '1 day';
+    if n >= 3 then
+      raise exception 'RATE_LIMIT: You can create up to 3 groups per day.';
+    end if;
+  elsif tg_table_name = 'workouts' then
+    select count(*) into n from public.workouts
+      where user_id = new.user_id and created_at > now() - interval '1 day';
+    if n >= 12 then
+      raise exception 'RATE_LIMIT: You can log up to 12 workouts per day.';
+    end if;
+  elsif tg_table_name = 'gyms' then
+    select count(*) into n from public.gyms
+      where created_by = new.created_by and osm_id is null and created_at > now() - interval '1 day';
+    if new.osm_id is null and n >= 5 then
+      raise exception 'RATE_LIMIT: You can add up to 5 gyms per day.';
+    end if;
+  elsif tg_table_name = 'gym_reviews' then
+    select count(*) into n from public.gym_reviews
+      where author_id = new.author_id and created_at > now() - interval '1 day';
+    if n >= 10 then
+      raise exception 'RATE_LIMIT: You can write up to 10 gym reviews per day.';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists gyms_rate_limit on public.gyms;
+create trigger gyms_rate_limit before insert on public.gyms
+  for each row execute function public.enforce_rate_limit();
+drop trigger if exists gym_reviews_rate_limit on public.gym_reviews;
+create trigger gym_reviews_rate_limit before insert on public.gym_reviews
+  for each row execute function public.enforce_rate_limit();
+
+-- Security
+alter table public.gyms enable row level security;
+alter table public.gym_reviews enable row level security;
+revoke all on public.gyms, public.gym_reviews from anon;
+grant select, insert, delete on public.gyms, public.gym_reviews to authenticated;
+revoke update on public.gyms, public.gym_reviews from authenticated;
+grant update (name, address) on public.gyms to authenticated;          -- admins only, by policy
+grant update (body, edited_at) on public.gym_reviews to authenticated;
+
+drop policy if exists "gyms: read" on public.gyms;
+create policy "gyms: read" on public.gyms for select to authenticated using (true);
+drop policy if exists "gyms: add as yourself" on public.gyms;
+create policy "gyms: add as yourself" on public.gyms for insert to authenticated
+  with check (created_by = auth.uid() and not public.is_banned());
+drop policy if exists "gyms: admins edit" on public.gyms;
+create policy "gyms: admins edit" on public.gyms for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "gyms: admins delete" on public.gyms;
+create policy "gyms: admins delete" on public.gyms for delete to authenticated
+  using (public.is_admin());
+
+drop policy if exists "gym reviews: read (except blocked)" on public.gym_reviews;
+create policy "gym reviews: read (except blocked)" on public.gym_reviews for select to authenticated
+  using (not public.is_blocked_between(author_id));
+drop policy if exists "gym reviews: write as yourself" on public.gym_reviews;
+create policy "gym reviews: write as yourself" on public.gym_reviews for insert to authenticated
+  with check (author_id = auth.uid() and not public.is_banned());
+drop policy if exists "gym reviews: edit your own" on public.gym_reviews;
+create policy "gym reviews: edit your own" on public.gym_reviews for update to authenticated
+  using (author_id = auth.uid()) with check (author_id = auth.uid());
+drop policy if exists "gym reviews: delete yours (admins: any)" on public.gym_reviews;
+create policy "gym reviews: delete yours (admins: any)" on public.gym_reviews for delete to authenticated
+  using (author_id = auth.uid() or public.is_admin());
+
+-- Views the app reads from (security_invoker = the policies above apply)
+create or replace view public.gym_cards with (security_invoker = true) as
+select g.*,
+       (select count(*) from public.gym_reviews r where r.gym_id = g.id)::int as review_count,
+       (select max(r.created_at) from public.gym_reviews r where r.gym_id = g.id) as last_review_at
+from public.gyms g;
+
+create or replace view public.gym_review_list with (security_invoker = true) as
+select r.*,
+       a.username, a.display_name,
+       coalesce((select wr.total_counted from public.workout_ranks wr where wr.user_id = r.author_id), 0) as author_days,
+       g.name as gym_name
+from public.gym_reviews r
+join public.profiles a on a.id = r.author_id
+join public.gyms g on g.id = r.gym_id;
+
+revoke all on public.gym_cards, public.gym_review_list from anon;
+grant select on public.gym_cards, public.gym_review_list to authenticated;
+
+-- =====================================================================
+--  (copied from supabase/migrations/006_bodyweight.sql)
+-- =====================================================================
+--  BODYWEIGHT TRACKER
+--  Run this whole file once in Supabase -> SQL Editor. Safe to run again.
+--  (New projects don't need it: the same SQL is at the end of schema.sql.)
+-- =====================================================================
+
+-- One weight per user per day. Private: only the owner can see their entries.
+create table if not exists public.bodyweights (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  measured_on  date not null default current_date,
+  weight       numeric(5,1) not null check (weight between 20 and 1000),
+  unit         text not null default 'lb' check (unit in ('lb', 'kg')),
+  created_at   timestamptz not null default now(),
+  unique (user_id, measured_on)
+);
+create index if not exists bodyweights_user_day_idx on public.bodyweights (user_id, measured_on);
+
+-- No future dates (+1 day allows for time zones ahead of the server's UTC clock)
+create or replace function public.check_bodyweight_date()
+returns trigger language plpgsql as $$
+begin
+  if new.measured_on > current_date + 1 then
+    raise exception 'RATE_LIMIT: Bodyweight can''t be logged for a future date.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists bodyweights_date_guard on public.bodyweights;
+create trigger bodyweights_date_guard before insert or update on public.bodyweights
+  for each row execute function public.check_bodyweight_date();
+
+-- Security: owner-only rows
+alter table public.bodyweights enable row level security;
+revoke all on public.bodyweights from anon;
+grant select, insert, delete on public.bodyweights to authenticated;
+revoke update on public.bodyweights from authenticated;
+-- (the app saves with an upsert, which re-sets every column it sends; the
+--  policies below still pin rows to their owner)
+grant update (user_id, measured_on, weight, unit) on public.bodyweights to authenticated;
+
+drop policy if exists "bodyweights: read your own" on public.bodyweights;
+create policy "bodyweights: read your own" on public.bodyweights for select to authenticated
+  using (user_id = auth.uid());
+drop policy if exists "bodyweights: log as yourself" on public.bodyweights;
+create policy "bodyweights: log as yourself" on public.bodyweights for insert to authenticated
+  with check (user_id = auth.uid() and not public.is_banned());
+drop policy if exists "bodyweights: edit your own" on public.bodyweights;
+create policy "bodyweights: edit your own" on public.bodyweights for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "bodyweights: delete your own" on public.bodyweights;
+create policy "bodyweights: delete your own" on public.bodyweights for delete to authenticated
+  using (user_id = auth.uid());
+
+-- ============================================================
+-- 007: Daily AI news (Social › News)
+-- One row per day, written by the "daily-news" Edge Function
+-- (Claude searches a list of credible sites and summarizes).
+-- Signed-in users can read it; only the Edge Function (service
+-- role) can write it.
+-- ============================================================
+
+create table if not exists public.news_digests (
+  digest_date date primary key,
+  items       jsonb not null default '[]'::jsonb,
+  model       text,
+  created_at  timestamptz not null default now()
+);
+
+alter table public.news_digests enable row level security;
+
+drop policy if exists "news readable by signed-in users" on public.news_digests;
+create policy "news readable by signed-in users" on public.news_digests
+  for select to authenticated using (true);
+
+revoke all on public.news_digests from anon, authenticated;
+grant select on public.news_digests to authenticated;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/008_weekly_goal.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  WEEKLY GOAL + STREAK
+--  Run this whole file once in Supabase -> SQL Editor. Safe to run again.
+--  (New projects don't need it: the same SQL is at the end of schema.sql.)
+-- =====================================================================
+
+-- Sessions per week you aim for (1-7). Null = no goal.
+alter table public.profiles add column if not exists weekly_goal smallint
+  check (weekly_goal is null or weekly_goal between 1 and 7);
+grant update (display_name, bio, weekly_goal) on public.profiles to authenticated;
+
+-- Days trained this week, the goal, and the streak = weeks in a row the goal
+-- was met (the current week counts once it is met). Weeks start on Monday.
+-- p_today is the caller's local date (must be within a day of the server's).
+-- Security definer because workouts are owner-only; it only returns counts.
+create or replace function public.week_progress(uid uuid, p_today date)
+returns table (this_week int, goal int, streak int)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  g int; wk date; cur int; s int := 0; n int;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if p_today < current_date - 1 or p_today > current_date + 1 then p_today := current_date; end if;
+  if uid <> auth.uid() and public.is_blocked_between(uid) then return; end if;
+  wk := date_trunc('week', p_today)::date;
+  select p.weekly_goal into g from public.profiles p where p.id = uid;
+  select count(distinct w.performed_on) into cur from public.workouts w
+   where w.user_id = uid and w.performed_on >= wk and w.performed_on <= p_today;
+  if g is not null then
+    loop
+      select count(distinct w.performed_on) into n from public.workouts w
+       where w.user_id = uid and w.performed_on >= wk - 7 * (s + 1) and w.performed_on < wk - 7 * s;
+      exit when n < g or s >= 520;
+      s := s + 1;
+    end loop;
+    if cur >= g then s := s + 1; end if;
+  end if;
+  return query select cur, g, s;
+end $$;
+revoke execute on function public.week_progress(uuid, date) from public, anon;
+grant execute on function public.week_progress(uuid, date) to authenticated;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/009_recap.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  WEEKLY RECAP POSTS
+--  Run this whole file once in Supabase -> SQL Editor (after 008).
+--  Safe to run again. (New projects don't need it: the same SQL is at the
+--  end of schema.sql.)
+-- =====================================================================
+
+-- recap = { week_start, week_end, sessions, sets, volume, unit, prs: [...], bw_change, bw_unit, goal, goal_met }
+alter table public.posts add column if not exists recap jsonb
+  check (recap is null or (jsonb_typeof(recap) = 'object' and pg_column_size(recap) < 4000));
+
+-- Replace the post-kind checks so 'recap' is allowed
+do $$
+declare c record;
+begin
+  for c in select conname from pg_constraint
+           where conrelid = 'public.posts'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) ilike '%kind%'
+  loop
+    execute format('alter table public.posts drop constraint %I', c.conname);
+  end loop;
+end $$;
+alter table public.posts add constraint posts_kind_check
+  check (kind in ('text', 'workout', 'pr', 'recap'));
+alter table public.posts add constraint posts_content_check check (
+     (kind = 'text'    and char_length(btrim(body)) > 0)
+  or (kind = 'workout' and workout is not null)
+  or (kind = 'pr'      and pr is not null)
+  or (kind = 'recap'   and recap is not null)
+);
+
+-- The feed view lists p.* when it is created, so rebuild it to pick up the new column
+drop view if exists public.feed_posts;
+create view public.feed_posts with (security_invoker = true) as
+select p.*,
+       a.username, a.display_name,
+       g.slug  as group_slug,  g.name as group_name,
+       ch.title as challenge_title,
+       (select count(*) from public.comments c where c.post_id = p.id)::int as comment_count,
+       coalesce((select jsonb_object_agg(x.kind, x.n)
+                 from (select r.kind, count(*) as n from public.reactions r where r.post_id = p.id group by r.kind) x),
+                '{}'::jsonb) as reaction_counts,
+       coalesce((select jsonb_agg(r.kind) from public.reactions r where r.post_id = p.id and r.user_id = auth.uid()),
+                '[]'::jsonb) as my_reactions,
+       coalesce((select wr.total_counted from public.workout_ranks wr where wr.user_id = p.author_id), 0) as author_days
+from public.posts p
+join public.profiles a on a.id = p.author_id
+left join public.groups g on g.id = p.group_id
+left join public.challenges ch on ch.id = p.challenge_id;
+
+revoke all on public.feed_posts from anon;
+grant select on public.feed_posts to authenticated;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/010_team_challenges.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  TEAM CHALLENGES: the whole group fills one goal, counted from the
+--  training log (sessions, total volume, or one lift's volume / reps).
+--  Run this whole file once in Supabase -> SQL Editor (after 009).
+--  Safe to run again. (New projects don't need it: the same SQL is at the
+--  end of schema.sql.)
+-- =====================================================================
+
+-- Views that read challenges.goal must go before its type can change
+drop view if exists public.challenge_cards;
+drop view if exists public.challenge_leaderboard;
+
+-- metric: 'posts'    = the original per-person challenge (tagged workout posts)
+--         'sessions' = days trained by everyone who joined
+--         'volume'   = reps x weight of every set, in `unit`
+--         'lift'     = one exercise only: reps x weight (lift_measure 'volume', in `unit`) or reps ('reps')
+alter table public.challenges add column if not exists metric text not null default 'posts';
+alter table public.challenges add column if not exists exercise text;
+alter table public.challenges add column if not exists lift_measure text;
+alter table public.challenges add column if not exists unit text;
+
+do $$
+declare c record;
+begin
+  for c in select conname from pg_constraint
+           where conrelid = 'public.challenges'::regclass and contype = 'c'
+             and (pg_get_constraintdef(oid) ilike '%goal%' or conname like 'challenges_team_%')
+  loop
+    execute format('alter table public.challenges drop constraint %I', c.conname);
+  end loop;
+end $$;
+alter table public.challenges alter column goal type bigint;
+alter table public.challenges add constraint challenges_team_metric check (metric in ('posts', 'sessions', 'volume', 'lift'));
+alter table public.challenges add constraint challenges_team_goal check (
+     (metric = 'posts'    and goal between 1 and 365)
+  or (metric = 'sessions' and goal between 1 and 100000)
+  or (metric in ('volume', 'lift') and goal between 1 and 1000000000));
+alter table public.challenges add constraint challenges_team_fields check (
+      (exercise is null or char_length(btrim(exercise)) between 1 and 60)
+  and (lift_measure is null or lift_measure in ('volume', 'reps'))
+  and (unit is null or unit in ('lb', 'kg'))
+  and (metric <> 'lift' or (exercise is not null and lift_measure is not null))
+  and (metric <> 'volume' or unit is not null)
+  and (metric <> 'lift' or lift_measure = 'reps' or unit is not null));
+
+-- Same views as before (they now include the new columns)
+create view public.challenge_cards with (security_invoker = true) as
+select ch.*,
+       g.slug as group_slug, g.name as group_name,
+       (select count(*) from public.challenge_participants cp where cp.challenge_id = ch.id)::int as participant_count,
+       exists (select 1 from public.challenge_participants cp
+               where cp.challenge_id = ch.id and cp.user_id = auth.uid()) as is_participant
+from public.challenges ch
+left join public.groups g on g.id = ch.group_id;
+
+create view public.challenge_leaderboard with (security_invoker = true) as
+select cp.challenge_id, cp.user_id, pr.username, pr.display_name, ch.goal,
+       (select count(*) from public.posts p
+         where p.challenge_id = cp.challenge_id and p.author_id = cp.user_id and p.kind = 'workout'
+           and p.created_at::date between ch.starts_on and ch.ends_on)::int as progress
+from public.challenge_participants cp
+join public.challenges ch on ch.id = cp.challenge_id
+join public.profiles pr on pr.id = cp.user_id;
+
+revoke all on public.challenge_cards, public.challenge_leaderboard from anon;
+grant select on public.challenge_cards, public.challenge_leaderboard to authenticated;
+
+-- What each participant added to a team challenge, from their training log.
+-- Security definer because workouts are owner-only; it returns totals only.
+create or replace function public.challenge_team_progress(cid uuid)
+returns table (user_id uuid, username text, display_name text, amount numeric)
+language sql stable security definer set search_path = public as $$
+  with ch as (
+    select * from public.challenges c where c.id = cid and auth.uid() is not null
+  ),
+  people as (
+    select cp.user_id from public.challenge_participants cp join ch on cp.challenge_id = ch.id
+  ),
+  days as (
+    select w.user_id, w.performed_on, w.unit, w.exercises
+    from public.workouts w join people p on p.user_id = w.user_id
+    cross join ch
+    where w.performed_on between ch.starts_on and ch.ends_on
+  ),
+  sets as (
+    select d.user_id,
+           case when jsonb_typeof(s.value->'reps') = 'number' then (s.value->>'reps')::numeric else 0 end as reps,
+           case when jsonb_typeof(s.value->'weight') = 'number' then (s.value->>'weight')::numeric else 0 end
+             * case when ch.unit is null or d.unit = ch.unit then 1 when ch.unit = 'kg' then 1 / 2.20462 else 2.20462 end as wt
+    from days d cross join ch
+    cross join lateral jsonb_array_elements(d.exercises) e
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(e.value->'sets') = 'array' then e.value->'sets' else '[]'::jsonb end) s
+    where ch.metric = 'volume'
+       or (ch.metric = 'lift' and lower(btrim(e.value->>'name')) = lower(btrim(ch.exercise)))
+  )
+  select pr.id, pr.username, pr.display_name,
+         round(case (select metric from ch)
+           when 'sessions' then (select count(distinct d.performed_on) from days d where d.user_id = pr.id)
+           when 'lift' then case (select lift_measure from ch)
+             when 'reps' then coalesce((select sum(s.reps) from sets s where s.user_id = pr.id), 0)
+             else coalesce((select sum(s.reps * s.wt) from sets s where s.user_id = pr.id), 0) end
+           when 'volume' then coalesce((select sum(s.reps * s.wt) from sets s where s.user_id = pr.id), 0)
+           else 0 end)
+  from people pe
+  join public.profiles pr on pr.id = pe.user_id
+  where pr.id = auth.uid() or not public.is_blocked_between(pr.id)
+  order by lower(coalesce(nullif(pr.display_name, ''), pr.username));
+$$;
+revoke execute on function public.challenge_team_progress(uuid) from public, anon;
+grant execute on function public.challenge_team_progress(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+--  (copied from supabase/migrations/011_form_checks.sql)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+--  FORM-CHECK VIDEOS: short lift videos posted in groups for feedback.
+--  Videos live in a private Storage bucket "form-checks" (50 MB max;
+--  the app also keeps them to 60 seconds). Only signed-in users can watch.
+--  Run this whole file once in Supabase -> SQL Editor (after 010).
+--  Safe to run again. (New projects don't need it: the same SQL is at the
+--  end of schema.sql.)
+-- =====================================================================
+
+-- Storage path: <author id>/<random uuid>.<mp4|mov|webm>
+alter table public.posts add column if not exists video_path text
+  check (video_path is null or video_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(mp4|mov|webm)$');
+
+-- Post kinds: + 'formcheck' (needs a video and a group)
+do $$
+declare c record;
+begin
+  for c in select conname from pg_constraint
+           where conrelid = 'public.posts'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) ilike '%kind%'
+  loop
+    execute format('alter table public.posts drop constraint %I', c.conname);
+  end loop;
+end $$;
+alter table public.posts add constraint posts_kind_check
+  check (kind in ('text', 'workout', 'pr', 'recap', 'formcheck'));
+alter table public.posts add constraint posts_content_check check (
+     (kind = 'text'      and char_length(btrim(body)) > 0)
+  or (kind = 'workout'   and workout is not null)
+  or (kind = 'pr'        and pr is not null)
+  or (kind = 'recap'     and recap is not null)
+  or (kind = 'formcheck' and video_path is not null and group_id is not null)
+);
+
+-- A post's video must be in the author's own folder
+drop policy if exists "posts: create as yourself" on public.posts;
+create policy "posts: create as yourself" on public.posts for insert to authenticated
+  with check (
+    author_id = auth.uid() and not public.is_banned()
+    and (group_id is null or exists (select 1 from public.group_members m
+                                     where m.group_id = posts.group_id and m.user_id = auth.uid()))
+    and (challenge_id is null or exists (select 1 from public.challenge_participants cp
+                                         where cp.challenge_id = posts.challenge_id and cp.user_id = auth.uid()))
+    and (video_path is null or split_part(video_path, '/', 1) = auth.uid()::text)
+  );
+
+-- Anti-spam limits (same as before, plus 3 form-check videos per day)
+create or replace function public.enforce_rate_limit()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if tg_table_name = 'posts' then
+    select count(*) into n from public.posts
+      where author_id = new.author_id and created_at > now() - interval '10 minutes';
+    if n >= 5 then
+      raise exception 'RATE_LIMIT: You can share up to 5 posts every 10 minutes. Take a breather and try again soon.';
+    end if;
+    if new.kind = 'formcheck' then
+      select count(*) into n from public.posts
+        where author_id = new.author_id and kind = 'formcheck' and created_at > now() - interval '1 day';
+      if n >= 3 then
+        raise exception 'RATE_LIMIT: You can post up to 3 form-check videos per day.';
+      end if;
+    end if;
+  elsif tg_table_name = 'comments' then
+    select count(*) into n from public.comments
+      where author_id = new.author_id and created_at > now() - interval '10 minutes';
+    if n >= 30 then
+      raise exception 'RATE_LIMIT: You are commenting very fast. Please wait a few minutes.';
+    end if;
+  elsif tg_table_name = 'reports' then
+    select count(*) into n from public.reports
+      where reporter_id = new.reporter_id and created_at > now() - interval '1 day';
+    if n >= 10 then
+      raise exception 'RATE_LIMIT: You have reached the daily limit for reports.';
+    end if;
+  elsif tg_table_name = 'groups' then
+    select count(*) into n from public.groups
+      where created_by = new.created_by and created_at > now() - interval '1 day';
+    if n >= 3 then
+      raise exception 'RATE_LIMIT: You can create up to 3 groups per day.';
+    end if;
+  elsif tg_table_name = 'workouts' then
+    select count(*) into n from public.workouts
+      where user_id = new.user_id and created_at > now() - interval '1 day';
+    if n >= 12 then
+      raise exception 'RATE_LIMIT: You can log up to 12 workouts per day.';
+    end if;
+  elsif tg_table_name = 'gyms' then
+    select count(*) into n from public.gyms
+      where created_by = new.created_by and osm_id is null and created_at > now() - interval '1 day';
+    if new.osm_id is null and n >= 5 then
+      raise exception 'RATE_LIMIT: You can add up to 5 gyms per day.';
+    end if;
+  elsif tg_table_name = 'gym_reviews' then
+    select count(*) into n from public.gym_reviews
+      where author_id = new.author_id and created_at > now() - interval '1 day';
+    if n >= 10 then
+      raise exception 'RATE_LIMIT: You can write up to 10 gym reviews per day.';
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Rebuild the feed view so it includes video_path
+drop view if exists public.feed_posts;
+create view public.feed_posts with (security_invoker = true) as
+select p.*,
+       a.username, a.display_name,
+       g.slug  as group_slug,  g.name as group_name,
+       ch.title as challenge_title,
+       (select count(*) from public.comments c where c.post_id = p.id)::int as comment_count,
+       coalesce((select jsonb_object_agg(x.kind, x.n)
+                 from (select r.kind, count(*) as n from public.reactions r where r.post_id = p.id group by r.kind) x),
+                '{}'::jsonb) as reaction_counts,
+       coalesce((select jsonb_agg(r.kind) from public.reactions r where r.post_id = p.id and r.user_id = auth.uid()),
+                '[]'::jsonb) as my_reactions,
+       coalesce((select wr.total_counted from public.workout_ranks wr where wr.user_id = p.author_id), 0) as author_days
+from public.posts p
+join public.profiles a on a.id = p.author_id
+left join public.groups g on g.id = p.group_id
+left join public.challenges ch on ch.id = p.challenge_id;
+
+revoke all on public.feed_posts from anon;
+grant select on public.feed_posts to authenticated;
+
+-- ---------------------------------------------------------------------
+--  Storage bucket (private) + who can upload / watch / delete
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('form-checks', 'form-checks', false, 52428800, array['video/mp4', 'video/quicktime', 'video/webm'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit,
+                               allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "form-checks: signed-in users watch" on storage.objects;
+create policy "form-checks: signed-in users watch" on storage.objects for select to authenticated
+  using (bucket_id = 'form-checks');
+drop policy if exists "form-checks: upload to your own folder" on storage.objects;
+create policy "form-checks: upload to your own folder" on storage.objects for insert to authenticated
+  with check (bucket_id = 'form-checks' and (storage.foldername(name))[1] = auth.uid()::text and not public.is_banned());
+drop policy if exists "form-checks: delete yours (admins: any)" on storage.objects;
+create policy "form-checks: delete yours (admins: any)" on storage.objects for delete to authenticated
+  using (bucket_id = 'form-checks' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin()));
+
+-- =====================================================================
+--  LIKES ONLY (migration 012): a single like replaces the emoji reactions
+-- =====================================================================
+-- 1. Keep one reaction per person per post / comment (the oldest)
+delete from public.reactions r
+ using public.reactions k
+ where r.user_id = k.user_id
+   and r.id > k.id
+   and ((r.post_id is not null and r.post_id = k.post_id)
+     or (r.comment_id is not null and r.comment_id = k.comment_id));
+
+-- 2. Every reaction is a like from now on
+alter table public.reactions drop constraint if exists reactions_kind_check;
+update public.reactions set kind = 'like' where kind <> 'like';
+alter table public.reactions alter column kind set default 'like';
+alter table public.reactions add constraint reactions_kind_check check (kind = 'like');
+
+-- 3. Like notifications say whether a post or a comment was liked
+create or replace function public.on_reaction_notify()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.post_id is not null then
+    perform public.notify((select author_id from public.posts where id = new.post_id), new.user_id, 'reaction',
+                          'post', new.post_id, null);
+  else
+    perform public.notify((select author_id from public.comments where id = new.comment_id), new.user_id, 'reaction',
+                          'comment', (select post_id from public.comments where id = new.comment_id), null);
+  end if;
+  return new;
+end $$;

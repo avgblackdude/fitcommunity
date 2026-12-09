@@ -1,4 +1,4 @@
-# FitCommunity
+# LiftScroller
 
 A community app for fitness enthusiasts. It works in any browser, and people can install it on their phone's home screen.
 
@@ -13,12 +13,12 @@ A community app for fitness enthusiasts. It works in any browser, and people can
   - **Text:** tips, questions and check-ins.
   - **Workouts:** exercises with sets × reps × weight, or cardio minutes and distance. A workout can be imported from a **Fitness Quest** backup file.
   - **PRs:** a highlighted "New PR" card with the estimated one-rep max.
-- **Comments and reactions:** 💪 🔥 👏 ❤️ on posts and comments. New comments appear live.
+- **Likes and comments:** a like (thumbs up) on posts and comments. New comments appear live.
 - **Feed:** Everyone or Following tabs, with live "new posts" alerts.
 - **Profiles:** bio, stats, follow and unfollow.
 - **Groups:** create, join or leave a group, with group feeds and member lists.
 - **Challenges:** e.g. "12 workouts in December". Join, tag your workout posts to count them, and see a progress bar and leaderboard.
-- **Notifications:** for comments, reactions, new followers and challenge joins. The unread badge updates live.
+- **Notifications:** for comments, likes, new followers and challenge joins. The unread badge updates live.
 - **Safety:**
   - Report posts, comments and users.
   - Block users, which hides content both ways.

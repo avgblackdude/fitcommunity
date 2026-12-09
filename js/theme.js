@@ -5,6 +5,6 @@ export function applyTheme() {
   if (pref === "auto") delete root.dataset.theme; else root.dataset.theme = pref;
   const dark = pref === "dark" || (pref === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", dark ? "#0f1115" : "#ffffff");
+  if (meta) meta.setAttribute("content", dark ? "#1c2621" : "#ffffff");
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
