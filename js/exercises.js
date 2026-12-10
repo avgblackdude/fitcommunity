@@ -31,8 +31,32 @@ const ALIASES = { "pull up": "Back", "chin up": "Back", "dip": "Chest", "lunge":
 const byName = new Map(EXERCISES.map(e => [e.name.toLowerCase(), e.category]));
 export function categoryOf(name) {
   const k = String(name || "").trim().toLowerCase();
-  return byName.get(k) || ALIASES[k.replace(/-/g, " ")] || null;
+  return byName.get(k) || mineByName().get(k) || ALIASES[k.replace(/-/g, " ")] || null;
 }
+
+// ---- The signed-in person's own exercises (saved in Supabase, see migration 014) ----
+// Kept here so every picker and suggestion list can include them.
+let mine = [], mineFor = null, loading = null;
+const mineByName = () => new Map(mine.map(e => [e.name.toLowerCase(), e.category]));
+export const myExercises = () => mine;
+export const isBuiltIn = name => byName.has(String(name || "").trim().toLowerCase());
+// Built-in exercises followed by the person's own (marked custom: true)
+export const allExercises = () => [...EXERCISES, ...mine];
+// Load once per signed-in user. If the database update hasn't been run yet, the list stays empty.
+export function loadMyExercises(userId, fetcher) {
+  if (!userId) { mine = []; mineFor = null; return Promise.resolve(mine); }
+  if (mineFor === userId) return loading || Promise.resolve(mine);
+  mineFor = userId;
+  loading = fetcher()
+    .then(rows => { if (mineFor === userId) mine = (rows || []).map(r => ({ ...r, custom: true })); })
+    .catch(e => { console.warn("Couldn't load your exercises", e); if (mineFor === userId) mineFor = null; })
+    .finally(() => { loading = null; });
+  return loading.then(() => mine);
+}
+export function rememberMyExercise(row) {
+  mine = [...mine.filter(e => e.id !== row.id), { ...row, custom: true }].sort((a, b) => a.name.localeCompare(b.name));
+}
+export function forgetMyExercise(id) { mine = mine.filter(e => e.id !== id); }
 
 // Category for a stored entry (entries saved before body parts existed have none)
 export function entryCategory(entry) {

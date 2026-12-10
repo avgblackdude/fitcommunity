@@ -3,7 +3,7 @@ import { navigate, currentQuery } from "../router.js";
 import { session } from "../auth.js";
 import * as api from "../api.js";
 import { postList } from "../components.js";
-import { EXERCISES } from "../exercises.js";
+import { allExercises } from "../exercises.js";
 
 // ---- Challenge kinds ----
 // posts = the original per-person challenge; the rest are team goals from the training log
@@ -178,7 +178,7 @@ function createChallengeDialog(g) {
     h("option", { value: "lift" }, "Team: one lift"),
     h("option", { value: "posts" }, "Each person: workout posts"));
   const exercise = h("input", { class: "input", list: "challenge-ex", maxlength: 60, placeholder: "e.g. Push-Up" });
-  const exList = h("datalist", { id: "challenge-ex" }, EXERCISES.filter(e => e.category !== "Cardio").map(e => h("option", { value: e.name })));
+  const exList = h("datalist", { id: "challenge-ex" }, allExercises().filter(e => e.category !== "Cardio").map(e => h("option", { value: e.name })));
   const measure = h("select", { class: "input", onchange: () => drawKind() },
     h("option", { value: "reps" }, "Total reps"), h("option", { value: "volume" }, "Total volume (reps × weight)"));
   const unit = h("select", { class: "input" }, ["lb", "kg"].map(u => h("option", { value: u, selected: u === unitPref }, u)));

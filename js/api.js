@@ -134,6 +134,19 @@ export async function searchPeople(term) {
   return (rows || []).filter(p => !hide.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 20);
 }
 
+// ---------- My exercises (custom exercises in the picker) ----------
+export async function myExercises() {
+  return ok(await sb.from("custom_exercises").select("id, name, category").eq("user_id", me()).order("name"));
+}
+export async function addMyExercise({ name, category }) {
+  const { data, error } = await sb.from("custom_exercises").insert({ name: name.trim().slice(0, 60), category })
+    .select("id, name, category").single();
+  if (error && error.code === "23505") throw new Error("You already have an exercise with that name.");
+  if (error) throw error;
+  return data;
+}
+export async function deleteMyExercise(id) { ok(await sb.from("custom_exercises").delete().eq("id", id)); }
+
 // ---------- Groups ----------
 export async function groups(search = "") {
   let q = sb.from("group_cards").select("*").order("member_count", { ascending: false }).limit(50);
