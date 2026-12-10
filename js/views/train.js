@@ -6,7 +6,7 @@ import { startRest } from "../restTimer.js";
 import { goalCard } from "../goal.js";
 import { recapCard } from "../recap.js";
 import * as api from "../api.js";
-import { CATEGORIES, EXERCISES, catColor, entryCategory, isCardio } from "../exercises.js";
+import { CATEGORIES, catColor, entryCategory, isCardio, allExercises, myExercises, loadMyExercises, rememberMyExercise, forgetMyExercise, onMyExercisesChange } from "../exercises.js";
 import { EDIT_DAYS, ALL_CATS, parseISO, daysAgoISO, addDaysISO, dayLabel, plural, num, toUnit, summaryChips, catTag, exerciseLine, bestsFrom, markPRs } from "../personal.js";
 
 const SAVE_DELAY = 700;
@@ -280,38 +280,102 @@ export function trainView() {
       toast(`Last time: ${Math.round(num(ex.draft.reps))} × ${w > 0 ? `${fmtNum(w)} ${day.unit}` : "bodyweight"}`);
     }
   }
+  // Built-in exercises plus the person's own. Typing a new name saves it to "Mine"
+  // (with a body part) so it's in the list next time; ✕ removes one of yours.
   function openPicker() {
     if (!editable()) return;
-    let cat = "All", term = "";
+    let cat = "All", term = "", busy = false, confirming = null, choosing = false;
     const list = h("div", { class: "picker-list" });
     const chips = h("div", { class: "picker-chips", role: "tablist" });
-    const search = h("input", { class: "input", type: "search", placeholder: "Search exercises", "aria-label": "Search exercises",
-      oninput: e => { term = e.target.value; draw(); } });
+    const search = h("input", { class: "input", type: "search", placeholder: "Search or add an exercise", "aria-label": "Search exercises",
+      maxlength: 60, oninput: e => { term = e.target.value; confirming = null; choosing = false; draw(); } });
     let close = null;
     const pick = (name, category) => { close(); addExercise(name, category); };
+
+    async function create(name, category) {
+      if (busy) return;
+      busy = true; draw();
+      try {
+        const row = await api.addMyExercise({ name, category });
+        rememberMyExercise(row);
+        toast(`Saved “${row.name}” to your exercises`);
+        pick(row.name, row.category);
+      } catch (e) {
+        // Still add it to today's workout, even if it couldn't be saved for next time
+        toast(api.isMissingTable(e)
+          ? "Added to today. Your exercises can't be saved yet: run migration 015 in Supabase."
+          : `Added to today, but not saved to your exercises: ${errMsg(e)}`, "error");
+        pick(name, category);
+      } finally { busy = false; }
+    }
+    async function remove(ex) {
+      if (busy) return;
+      busy = true; draw();
+      try {
+        await api.deleteMyExercise(ex.id);
+        forgetMyExercise(ex.id);
+        toast(`Removed “${ex.name}” from your exercises`);
+      } catch (e) { toast(errMsg(e), "error"); }
+      busy = false; confirming = null; draw();
+    }
+
+    function item(e) {
+      const btn = h("button", { type: "button", class: "picker-item", disabled: busy, onclick: () => pick(e.name, e.category) },
+        h("span", null, e.name, e.custom ? h("span", { class: "mine-tag" }, "Yours") : null),
+        h("span", { class: "muted small" }, e.category === "Cardio" ? "min · distance" : "sets × reps"));
+      if (!e.custom) return btn;
+      if (confirming === e.id) return h("div", { class: "picker-row confirm" },
+        h("span", { class: "grow" }, `Remove “${e.name}” from your exercises? Workouts you logged with it stay.`),
+        h("button", { type: "button", class: "btn ghost small", disabled: busy, onclick: () => { confirming = null; draw(); } }, "Keep"),
+        h("button", { type: "button", class: "btn danger small", disabled: busy, onclick: () => remove(e) }, "Remove"));
+      return h("div", { class: "picker-row" }, btn,
+        h("button", { type: "button", class: "icon-btn small", disabled: busy, "aria-label": `Remove ${e.name} from your exercises`, title: "Remove from your exercises",
+          onclick: () => { confirming = e.id; draw(); } }, icon("close", 16)));
+    }
+
     function draw() {
-      chips.replaceChildren(...["All", ...CATEGORIES].map(c => h("button", {
+      chips.replaceChildren(...["All", "Mine", ...CATEGORIES].map(c => h("button", {
         type: "button", class: "picker-chip" + (cat === c ? " on" : ""), role: "tab", "aria-selected": String(cat === c),
-        style: c === "All" ? null : { "--cat": catColor(c) }, onclick: () => { cat = c; draw(); }
+        style: c === "All" || c === "Mine" ? null : { "--cat": catColor(c) }, onclick: () => { cat = c; confirming = null; draw(); }
       }, c)));
       const t = term.trim().toLowerCase();
-      const matches = EXERCISES.filter(e => (cat === "All" || e.category === cat) && (!t || e.name.toLowerCase().includes(t)));
-      const groups = CATEGORIES.map(c => [c, matches.filter(e => e.category === c)]).filter(([, l]) => l.length);
+      const pool = allExercises();
+      const matches = pool.filter(e => (cat === "All" || (cat === "Mine" ? e.custom : e.category === cat)) && (!t || e.name.toLowerCase().includes(t)));
+      const groups = ALL_CATS.map(c => [c, matches.filter(e => e.category === c)]).filter(([, l]) => l.length);
       const kids = groups.map(([c, l]) => h("div", { class: "picker-group" },
-        cat === "All" ? h("h3", null, catTag(c)) : null,
-        l.map(e => h("button", { type: "button", class: "picker-item", onclick: () => pick(e.name, e.category) },
-          h("span", null, e.name), h("span", { class: "muted small" }, e.category === "Cardio" ? "min · distance" : "sets × reps")))));
-      if (t && !EXERCISES.some(e => e.name.toLowerCase() === t)) {
-        const name = term.trim().slice(0, 60);
-        const c = cat === "All" ? "Other" : cat;
-        kids.push(h("button", { type: "button", class: "picker-item picker-custom", onclick: () => pick(name, c) },
-          h("span", null, icon("plus", 16), ` Add “${name}”`), catTag(c)));
+        cat === "All" || cat === "Mine" ? h("h3", null, catTag(c)) : null,
+        l.map(item)));
+
+      const name = term.trim().replace(/\s+/g, " ").slice(0, 60);
+      if (t && !pool.some(e => e.name.toLowerCase() === name.toLowerCase())) {
+        if (CATEGORIES.includes(cat)) {
+          kids.push(h("button", { type: "button", class: "picker-item picker-custom", disabled: busy, onclick: () => create(name, cat) },
+            h("span", null, icon("plus", 16), ` Add “${name}” to your exercises`), catTag(cat)));
+        } else if (kids.length && !choosing) {
+          // Other exercises match: offer it as a small button so the matches stay in view
+          kids.push(h("button", { type: "button", class: "picker-item picker-custom", disabled: busy, onclick: () => { choosing = true; draw(); } },
+            h("span", null, icon("plus", 16), ` Add “${name}” as a new exercise`)));
+        } else {
+          // Ask which body part it trains, so it lands in the right group and gets its color
+          kids.push(h("div", { class: "picker-new" },
+            h("p", null, `Add “${name}” to your exercises. Which body part?`),
+            h("div", { class: "picker-chips wrap" }, ALL_CATS.map(c => h("button", {
+              type: "button", class: "picker-chip", disabled: busy, style: { "--cat": catColor(c) }, onclick: () => create(name, c)
+            }, c)))));
+        }
       }
-      if (!kids.length) kids.push(h("p", { class: "muted center" }, "Type a name to add your own exercise."));
+      if (!kids.length) kids.push(h("p", { class: "muted center" }, cat === "Mine"
+        ? "You haven't added any exercises yet. Type a name above to add your own."
+        : "Type a name to add your own exercise."));
       list.replaceChildren(...kids);
     }
     draw();
     close = modal("Add exercise", [search, chips, list], { wide: true });
+    // Your exercises may still be loading (e.g. right after logging in)
+    if (!myExercises().length) loadMyExercises(session.user && session.user.id, api.myExercises,
+      { logged: api.loggedExercises, addMany: api.addMyExercises }).then(() => { if (list.isConnected) draw(); });
+    // ...and the ones from past workouts may arrive a moment later
+    const off = onMyExercisesChange(() => { if (list.isConnected) draw(); else off(); });
     setTimeout(() => search.focus(), 40);
   }
 

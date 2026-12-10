@@ -7,6 +7,7 @@ import { initAuth, session, onAuthChange } from "./auth.js";
 import { applyTheme } from "./theme.js";
 import { wordmark } from "./wordmark.js";
 import * as api from "./api.js";
+import { loadMyExercises } from "./exercises.js";
 
 import { landingView } from "./views/landing.js";
 import { loginView, signupView, forgotView, resetView } from "./views/auth.js";
@@ -38,6 +39,11 @@ function setUnread(n) {
   document.querySelectorAll(".notif-badge").forEach(b => { b.textContent = n > 99 ? "99+" : n; b.hidden = !n; });
   document.title = (n ? `(${n}) ` : "") + APP_NAME;
 }
+// The signed-in person's own exercises, for the exercise pickers
+// (the first time, exercises typed into past workouts are added to that list too)
+const loadMine = () => loadMyExercises(session.user && session.user.id, api.myExercises,
+  { logged: api.loggedExercises, addMany: api.addMyExercises });
+
 async function startNotifications() {
   if (notifChannel) { sb.removeChannel(notifChannel); notifChannel = null; }
   if (!session.user) { setUnread(0); return; }
@@ -188,6 +194,7 @@ async function boot() {
     if (id !== lastUser) {
       lastUser = id;
       startNotifications();
+      loadMine();
       if (!id) toast("You're logged out");
       resolve();                       // logged in/out: re-route
     } else if (session.recovering) {
@@ -197,6 +204,7 @@ async function boot() {
     }
   });
   startNotifications();
+  loadMine();
   startRouter(render);
 }
 boot();

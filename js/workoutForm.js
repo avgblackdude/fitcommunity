@@ -1,11 +1,12 @@
 // Workout builder (exercises, sets, cardio) used by the post composer.
 import { h, icon } from "./ui.js";
-import { EXERCISES } from "./exercises.js";
+import { allExercises, categoryOf } from "./exercises.js";
 
 const CARDIO_WORDS = /run|cycl|bike|row(ing)?$|swim|walk|ellip|stair|jump rope|hiit|cardio|treadmill/i;
+const looksCardio = name => categoryOf(name) === "Cardio" || CARDIO_WORDS.test(name);
 
 export function blankExercise(name = "") {
-  return { name, type: CARDIO_WORDS.test(name) ? "cardio" : "strength", sets: [{ reps: "", weight: "" }], cardio: { minutes: "", distance: "" } };
+  return { name, type: looksCardio(name) ? "cardio" : "strength", sets: [{ reps: "", weight: "" }], cardio: { minutes: "", distance: "" } };
 }
 
 export function newWorkoutState() {
@@ -16,8 +17,8 @@ export function newWorkoutState() {
   };
 }
 
-// Datalist of common exercise names (add once per page)
-export const exerciseDatalist = () => h("datalist", { id: "ex-names" }, EXERCISES.map(e => h("option", { value: e.name })));
+// Datalist of exercise names, yours included (add once per page)
+export const exerciseDatalist = () => h("datalist", { id: "ex-names" }, allExercises().map(e => h("option", { value: e.name })));
 
 export function workoutForm(st) {
   const root = h("div", { class: "builder" });
@@ -48,7 +49,7 @@ export function workoutForm(st) {
     const name = h("input", { class: "input grow", list: "ex-names", placeholder: "Exercise", maxlength: 60, value: ex.name,
       "aria-label": "Exercise name",
       oninput: e => { ex.name = e.target.value; },
-      onchange: e => { if (CARDIO_WORDS.test(e.target.value) && ex.type !== "cardio" && !ex.sets.some(s => s.reps || s.weight)) { ex.type = "cardio"; redraw(); } } });
+      onchange: e => { if (looksCardio(e.target.value) && ex.type !== "cardio" && !ex.sets.some(s => s.reps || s.weight)) { ex.type = "cardio"; redraw(); } } });
     const remove = h("button", { type: "button", class: "icon-btn small", "aria-label": "Remove exercise",
       onclick: () => { st.exercises.splice(i, 1); if (!st.exercises.length) st.exercises.push(blankExercise()); redraw(); } }, icon("close", 18));
 

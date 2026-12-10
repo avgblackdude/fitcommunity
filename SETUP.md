@@ -23,6 +23,8 @@ Setup takes about 15 minutes. Everything here runs on free plans.
      - `supabase/migrations/011_form_checks.sql` adds form-check video posts in groups. It creates the private Storage bucket `form-checks`, with a 50 MB limit and MP4/MOV/WebM only.
      - `supabase/migrations/012_likes_only.sql` replaces the emoji reactions with a single like (thumbs up). Existing reactions become likes. **Until it's run, new likes fail.**
      - `supabase/migrations/013_username_login.sql` lets people log in with **username + password** (emails stay private; 10 wrong tries pause that username for 15 minutes). **Until it's run, logging in fails.**
+      - `supabase/migrations/014_username_rules.sql` bans words in usernames and all-number usernames. Edit the list any time in **Table Editor → banned_username_words**: `word` = lowercase letters; `anywhere` = true blocks it anywhere in a name, false blocks it only on its own (use false for short words that hide inside normal names, like "ass" in "glass"). Underscores and number swaps (0→o 1→i 3→e 4→a 5→s 7→t 8→b) are caught. Existing accounts aren't changed; list ones that break the rules with `select username from profiles where public.username_problem(username) is not null;`
+     - `supabase/migrations/015_custom_exercises.sql` lets people save **their own exercises** (name + body part) to the exercise picker. Until it's run, the picker still works but custom exercises aren't remembered.
    - PR detection and the "Do this workout" button need no migration.
 
 ## 2. Connect the app to it

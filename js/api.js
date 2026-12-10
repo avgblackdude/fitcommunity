@@ -134,6 +134,39 @@ export async function searchPeople(term) {
   return (rows || []).filter(p => !hide.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 20);
 }
 
+// ---------- My exercises (custom exercises in the picker) ----------
+export async function myExercises() {
+  return ok(await sb.from("custom_exercises").select("id, name, category").eq("user_id", me()).order("name"));
+}
+export async function addMyExercise({ name, category }) {
+  const { data, error } = await sb.from("custom_exercises").insert({ name: name.trim().slice(0, 60), category })
+    .select("id, name, category").single();
+  if (error && error.code === "23505") throw new Error("You already have an exercise with that name.");
+  if (error) throw error;
+  return data;
+}
+// Saves several at once (used to fill the list from past workouts). Skips any that clash.
+export async function addMyExercises(list) {
+  if (!list.length) return [];
+  const { data, error } = await sb.from("custom_exercises").insert(list).select("id, name, category");
+  if (!error) return data || [];
+  if (error.code !== "23505") throw error;
+  const saved = [];
+  for (const e of list) {
+    const r = await sb.from("custom_exercises").insert(e).select("id, name, category").single();
+    if (r.data) saved.push(r.data);
+  }
+  return saved;
+}
+// Every exercise entry in your training log (name + category), for filling in "your exercises"
+export async function loggedExercises() {
+  const rows = ok(await sb.from("workouts").select("exercises").eq("user_id", me()).order("performed_on", { ascending: false }).limit(2000));
+  return rows.flatMap(r => Array.isArray(r.exercises) ? r.exercises : []);
+}
+// True when an error means the custom_exercises table isn't there yet (migration 015 not run)
+export const isMissingTable = e => !!e && (e.code === "42P01" || e.code === "PGRST205" || /custom_exercises/.test(e.message || "") && /not find|does not exist|schema cache/i.test(e.message || ""));
+export async function deleteMyExercise(id) { ok(await sb.from("custom_exercises").delete().eq("id", id)); }
+
 // ---------- Groups ----------
 export async function groups(search = "") {
   let q = sb.from("group_cards").select("*").order("member_count", { ascending: false }).limit(50);

@@ -53,16 +53,25 @@ export function signupView() {
   const pw = h("input", { class: "input", type: "password", autocomplete: "new-password", required: true, minlength: 8 });
   const agree = h("input", { type: "checkbox", required: true });
   const btn = h("button", { class: "btn primary block", type: "submit" }, "Create account");
-  let available = null;
+  let status = null;
+  const MSG = {
+    format: "3–20 letters, numbers or _",
+    numbers: "Usernames can't be only numbers",
+    not_allowed: "That username isn't allowed. Try another.",
+    taken: "That username is taken"
+  };
+  const showStatus = (v, st) => {
+    uHint.textContent = st === "ok" ? `@${v} is available` : st === "taken" ? `@${v} is taken` : MSG[st] || "";
+    uHint.className = "hint " + (st === "ok" ? "good" : st === "format" ? "" : "bad");
+  };
 
   const check = debounce(async () => {
     const v = username.value.trim().toLowerCase();
-    available = null;
-    if (!/^[a-z0-9_]{3,20}$/.test(v)) { uHint.textContent = "3–20 letters, numbers or _"; uHint.className = "hint"; return; }
+    status = null;
     try {
-      available = await auth.usernameAvailable(v);
-      uHint.textContent = available ? `@${v} is available` : `@${v} is taken`;
-      uHint.className = "hint " + (available ? "good" : "bad");
+      const st = await auth.usernameCheck(v);
+      if (v !== username.value.trim().toLowerCase()) return;   // typed more since
+      status = st; showStatus(v, st);
     } catch { uHint.textContent = ""; }
   }, 350);
   username.addEventListener("input", check);
@@ -71,10 +80,11 @@ export function signupView() {
     onsubmit: async e => {
       e.preventDefault();
       const u = username.value.trim().toLowerCase();
-      if (available === false) return toast("That username is taken", "error");
+      if (status && status !== "ok") return toast(MSG[status], "error");
       busy(btn, true, "Creating account…");
       try {
-        if (!(await auth.usernameAvailable(u))) { toast("That username is taken", "error"); busy(btn, false); return; }
+        const st = await auth.usernameCheck(u);
+        if (st !== "ok") { showStatus(u, st); toast(MSG[st], "error"); busy(btn, false); return; }
         const res = await auth.signUp({ email: email.value.trim(), password: pw.value, username: u });
         if (res.session) navigate("/train");
         else form.replaceWith(h("div", { class: "notice-ok" },

@@ -39,6 +39,17 @@ export async function usernameAvailable(name) {
   return data;
 }
 
+// "ok" | "format" | "numbers" | "not_allowed" | "taken" (banned-word rules: migration 014)
+export async function usernameCheck(name) {
+  const v = name.trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,20}$/.test(v) || !v.replace(/_/g, "")) return "format";
+  if (/^[0-9]+$/.test(v.replace(/_/g, ""))) return "numbers";
+  const { data, error } = await sb.rpc("username_check", { name: v });
+  if (!error && data) return data;
+  // Database update 014 not run yet: fall back to the plain "is it taken?" check
+  return (await usernameAvailable(v)) ? "ok" : "taken";
+}
+
 export async function signUp({ email, password, username }) {
   const { data, error } = await sb.auth.signUp({
     email, password,

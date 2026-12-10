@@ -31,7 +31,62 @@ const ALIASES = { "pull up": "Back", "chin up": "Back", "dip": "Chest", "lunge":
 const byName = new Map(EXERCISES.map(e => [e.name.toLowerCase(), e.category]));
 export function categoryOf(name) {
   const k = String(name || "").trim().toLowerCase();
-  return byName.get(k) || ALIASES[k.replace(/-/g, " ")] || null;
+  return byName.get(k) || mineByName().get(k) || ALIASES[k.replace(/-/g, " ")] || null;
+}
+
+// ---- The signed-in person's own exercises (saved in Supabase, see migration 015) ----
+// Kept here so every picker and suggestion list can include them.
+let mine = [], mineFor = null, loading = null;
+const mineByName = () => new Map(mine.map(e => [e.name.toLowerCase(), e.category]));
+export const myExercises = () => mine;
+export const isBuiltIn = name => byName.has(String(name || "").trim().toLowerCase());
+// Built-in exercises followed by the person's own (marked custom: true)
+export const allExercises = () => [...EXERCISES, ...mine];
+// Load once per signed-in user. If the database update hasn't been run yet, the list stays empty.
+// backfill = { logged, addMany }: the first time, exercises typed into past workouts that aren't
+// built in get saved too, so nobody has to add them again.
+const listeners = new Set();
+export const onMyExercisesChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
+const MAX_MINE = 200;
+export function loadMyExercises(userId, fetcher, backfill) {
+  if (!userId) { mine = []; mineFor = null; return Promise.resolve(mine); }
+  if (mineFor === userId) return loading || Promise.resolve(mine);
+  mineFor = userId;
+  loading = fetcher()
+    .then(rows => {
+      if (mineFor !== userId) return;
+      mine = (rows || []).map(r => ({ ...r, custom: true }));
+      if (backfill) fillFromLog(userId, backfill);   // in the background
+    })
+    .catch(e => { console.warn("Couldn't load your exercises", e); if (mineFor === userId) mineFor = null; })
+    .finally(() => { loading = null; });
+  return loading.then(() => mine);
+}
+export function rememberMyExercise(row) {
+  mine = [...mine.filter(e => e.id !== row.id), { ...row, custom: true }].sort((a, b) => a.name.localeCompare(b.name));
+}
+export function forgetMyExercise(id) { mine = mine.filter(e => e.id !== id); }
+
+async function fillFromLog(userId, { logged, addMany }) {
+  const flag = "fc.exBackfill." + userId;
+  try { if (localStorage.getItem(flag)) return; } catch { return; }
+  try {
+    const have = new Set(mine.map(e => e.name.toLowerCase()));
+    const add = [];
+    for (const entry of await logged()) {
+      const name = String(entry && entry.name || "").trim().replace(/\s+/g, " ").slice(0, 60).trim();
+      const k = name.toLowerCase();
+      if (!name || byName.has(k) || ALIASES[k.replace(/-/g, " ")] || have.has(k)) continue;
+      have.add(k);
+      add.push({ name, category: entryCategory(entry) });
+    }
+    const room = Math.max(0, MAX_MINE - mine.length);
+    const saved = await addMany(add.slice(0, room));
+    if (mineFor !== userId) return;
+    saved.forEach(rememberMyExercise);
+    localStorage.setItem(flag, "1");
+    if (saved.length) listeners.forEach(fn => fn());
+  } catch (e) { console.warn("Couldn't add exercises from your log", e); }
 }
 
 // Category for a stored entry (entries saved before body parts existed have none)
