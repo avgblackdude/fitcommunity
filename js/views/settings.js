@@ -78,7 +78,7 @@ export function settingsView() {
   const dn = h("input", { class: "input", maxlength: 40, value: p.display_name || "" });
   const bio = h("textarea", { class: "input", rows: 3, maxlength: 280, value: p.bio || "", placeholder: "Your training style, goals, favorite lift…" });
   const saveBtn = h("button", { class: "btn primary", type: "submit" }, "Save profile");
-  let meAvatar = avatar(p, 56);
+  let meAvatar = avatar(p, 96);
   const profileForm = h("form", {
     class: "card",
     onsubmit: async e => {
@@ -94,7 +94,7 @@ export function settingsView() {
       h("a", { href: "#/u/" + p.username, class: "row settings-me-link", "aria-label": "View your profile" },
         meAvatar, h("div", null, h("b", null, displayName(p)), h("div", { class: "muted" }, "@" + (p.username || "")))),
       p.is_private ? null : h("a", { href: "#/u/" + p.username, class: "btn ghost" }, "View profile")),
-    photoControls(p, () => meAvatar.replaceWith(meAvatar = avatar(session.profile, 56))),
+    photoControls(p, () => meAvatar.replaceWith(meAvatar = avatar(session.profile, 96))),
     h("label", { class: "field" }, h("span", null, "Display name"), dn),
     h("label", { class: "field" }, h("span", null, "Bio"), bio),
     saveBtn);

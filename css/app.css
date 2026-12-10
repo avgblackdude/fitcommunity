@@ -348,7 +348,14 @@ select.input { padding-right: 30px; }
 .pick-item:hover { border-color: var(--accent); }
 
 /* ---------- Profile ---------- */
-.profile-head { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.profile-head { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+/* Phones: smaller big photo, header stacked and centered */
+@media (max-width: 520px) {
+  .profile-head .avatar.profile-photo { width: 140px !important; height: 140px !important; }
+  .profile-head { flex-direction: column; text-align: center; gap: 12px; }
+  .profile-head .profile-info { min-width: 0; width: 100%; }
+  .profile-head .stats, .profile-head .row, .profile-head .profile-goal { justify-content: center; }
+}
 .profile-info { flex: 1; min-width: 220px; }
 .profile-info h1 { margin: 0; }
 .profile-info > .muted { margin: 0 0 8px; }

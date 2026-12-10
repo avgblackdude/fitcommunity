@@ -4,6 +4,9 @@ import { session } from "../auth.js";
 import * as api from "../api.js";
 import { postList, reportFlow, blockFlow } from "../components.js";
 
+// Big profile picture at the top of a profile (shrinks to 140px on phones, see .profile-photo)
+const profilePhoto = user => { const a = avatar(user, 160); a.classList.add("profile-photo"); return a; };
+
 export function profileView({ username }) {
   const page = h("div", { class: "page" }, spinner());
   (async () => {
@@ -53,7 +56,7 @@ export function profileView({ username }) {
         { label: `Block @${p.username}`, danger: true, action: () => blockFlow(p.id, p.username, () => navigate("/feed")) },
         session.profile && session.profile.is_admin && p.avatar_url ? { label: "Remove profile photo (admin)", danger: true, action: async () => {
           if (!(await confirmDialog(`Remove @${p.username}'s profile photo?`, { ok: "Remove", danger: true }))) return;
-          try { await api.adminClearPhoto(p.id); toast("Photo removed"); photo.replaceWith(photo = avatar({ ...p, avatar_url: null }, 84)); }
+          try { await api.adminClearPhoto(p.id); toast("Photo removed"); photo.replaceWith(photo = profilePhoto({ ...p, avatar_url: null })); }
           catch (e) { toast(errMsg(e), "error"); }
         } } : null
       ].filter(Boolean));
@@ -68,7 +71,7 @@ export function profileView({ username }) {
         h("span", { class: "muted small" }, `Goal: ${g.goal}× a week · ${g.this_week} this week`)].filter(Boolean));
       goalLine.hidden = false;
     }).catch(() => {});
-    let photo = avatar(p, 84);
+    let photo = profilePhoto(p);
     // Private profile (migration 018): just who it is, nothing else
     if (p.is_private && !isMe) {
       page.replaceChildren(h("section", { class: "card profile-head" },
