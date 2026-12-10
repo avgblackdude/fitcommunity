@@ -357,6 +357,7 @@ select.input { padding-right: 30px; }
 .stat { display: flex; flex-direction: column; line-height: 1.2; }
 .stat b { font-size: 1.15rem; }
 .stat span { font-size: .8rem; color: var(--muted); }
+.totals-locked { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
 
 /* ---------- Groups & challenges ---------- */
 .search-row { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding-left: 12px; color: var(--muted); }

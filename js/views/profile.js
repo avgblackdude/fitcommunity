@@ -13,18 +13,33 @@ export function profileView({ username }) {
     if (!p) { page.replaceChildren(empty("User not found", `There's no one called @${username}.`)); return; }
     const isMe = session.user && p.id === session.user.id;
 
-    const stat = (n, label) => h("div", { class: "stat" }, h("b", null, n), h("span", null, label));
-    const followers = h("b", null, p.follower_count);
+    // Totals (All-time workouts · Followers · Following) are only for you and your followers;
+    // the server sends nulls to everyone else.
+    const stat = (n, label) => h("div", { class: "stat" }, h("b", null, n ?? 0), h("span", null, label));
+    const stats = h("div", { class: "stats" });
+    const drawStats = card => {
+      if (!isMe && card.follower_count == null) {
+        stats.replaceChildren(h("p", { class: "muted small totals-locked" }, icon("lock", 14), " Follow to see their totals"));
+        return;
+      }
+      stats.replaceChildren(
+        isMe ? h("a", { class: "stat", href: "#/train" }, h("b", null, card.workout_total ?? 0), h("span", null, "All-time workouts"))
+             : stat(card.workout_total, "All-time workouts"),
+        stat(card.follower_count, "Followers"),
+        stat(card.following_count, "Following"));
+    };
+    drawStats(p);
     let following = p.is_following;
     const followBtn = h("button", { class: "btn " + (following ? "ghost" : "primary"), onclick: async () => {
       followBtn.disabled = true;
       try {
-        if (following) { await api.unfollow(p.id); p.follower_count--; }
-        else { await api.follow(p.id); p.follower_count++; }
+        if (following) await api.unfollow(p.id); else await api.follow(p.id);
         following = !following;
         followBtn.textContent = following ? "Following" : "Follow";
         followBtn.className = "btn " + (following ? "ghost" : "primary");
-        followers.textContent = p.follower_count;
+        // Following unlocks their totals, unfollowing hides them again
+        const fresh = await api.profileByUsername(p.username).catch(() => null);
+        if (fresh) drawStats(fresh);
       } catch (e) { toast(errMsg(e), "error"); }
       followBtn.disabled = false;
     } }, following ? "Following" : "Follow");
@@ -58,11 +73,7 @@ export function profileView({ username }) {
         h("h1", null, displayName(p), p.is_admin ? h("span", { class: "badge" }, "Admin") : null),
         h("p", { class: "muted" }, "@" + p.username),
         p.bio ? h("p", { class: "bio" }, p.bio) : null,
-        h("div", { class: "stats" },
-          isMe ? h("a", { class: "stat", href: "#/train" }, h("b", null, p.workout_total || 0), h("span", null, "All-time workouts"))
-               : stat(p.workout_total || 0, "All-time workouts"),
-          h("div", { class: "stat" }, followers, h("span", null, "Followers")),
-          stat(p.following_count || 0, "Following")),
+        stats,
         goalLine,
         h("div", { class: "row" },
           isMe ? h("a", { class: "btn ghost", href: "#/settings" }, "Edit profile") : [followBtn, moreBtn])));
