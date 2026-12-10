@@ -59,11 +59,10 @@ export function profileView({ username }) {
         h("p", { class: "muted" }, "@" + p.username),
         p.bio ? h("p", { class: "bio" }, p.bio) : null,
         h("div", { class: "stats" },
-          isMe ? h("a", { class: "stat", href: "#/train" }, h("b", null, p.workout_total || 0), h("span", null, "workouts"))
-               : stat(p.workout_total || 0, "workouts"),
-          stat(p.post_count, "posts"), stat(p.pr_count, "PRs shared"),
-          h("div", { class: "stat" }, followers, h("span", null, "followers")),
-          stat(p.following_count, "following")),
+          isMe ? h("a", { class: "stat", href: "#/train" }, h("b", null, p.workout_total || 0), h("span", null, "All-time workouts"))
+               : stat(p.workout_total || 0, "All-time workouts"),
+          h("div", { class: "stat" }, followers, h("span", null, "Followers")),
+          stat(p.following_count || 0, "Following")),
         goalLine,
         h("div", { class: "row" },
           isMe ? h("a", { class: "btn ghost", href: "#/settings" }, "Edit profile") : [followBtn, moreBtn])));
