@@ -408,12 +408,9 @@ a.list-row:hover { background: var(--surface-2); }
 .cal-day.sel { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .cal-day:disabled { color: var(--muted); opacity: .4; cursor: default; }
 .cal-num { line-height: 1; font-variant-numeric: tabular-nums; }
-.cal-dots { display: flex; gap: 2px; height: 6px; }
-.cal-dots i { width: 6px; height: 6px; border-radius: 50%; }
-.cal-day.sel .cal-dots i { box-shadow: 0 0 0 1px var(--paper); }
-.cal-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .75rem; color: var(--muted); }
-.cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.cal-legend i { width: 8px; height: 8px; border-radius: 50%; }
+.cal-check { display: flex; align-items: center; justify-content: center; height: 18px; line-height: 0; color: var(--ink); }
+.cal-check svg { stroke-width: 2.6; }
+.cal-day.sel .cal-check { color: var(--paper); }
 
 /* day log */
 .day-log { display: flex; flex-direction: column; gap: 14px; }
@@ -461,12 +458,8 @@ a.list-row:hover { background: var(--surface-2); }
 .bw-form .unit-sel { flex: none; width: auto; }
 .bw-form .btn { flex: none; height: 44px; min-height: 44px; }
 
-/* calendar: weigh-in marker + day overview popup */
+/* calendar: day overview popup */
 .cal-head .center { display: flex; flex-direction: column; align-items: center; }
-.cal-day { position: relative; }
-.cal-bw, .cal-bw-key { position: absolute; top: 4px; right: 5px; width: 6px; height: 6px; border-radius: 2px; background: var(--muted); }
-.cal-bw-key { position: static; display: inline-block; }
-.cal-day.sel .cal-bw { background: var(--paper); }
 .ov-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
 .ov-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1rem; }
 .ov-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
@@ -827,7 +820,6 @@ select.input option { background: var(--surface); color: var(--ink); }
 .cat-tag { background: transparent !important; color: var(--ink) !important; border: 1.3px solid var(--ink) !important; }
 .bp-stripe { height: 3px; }
 .bp-stripe i { background: var(--ink) !important; }
-.cal-dots i, .cal-legend i { background: var(--ink) !important; }
 .today-ring { background: var(--border) !important; }
 .today-ring[style*="conic"] { background: var(--ink) !important; }
 

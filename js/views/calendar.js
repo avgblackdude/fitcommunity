@@ -2,7 +2,7 @@
 import { h, icon, spinner, toast, errMsg, modal, fmtNum, todayISO } from "../ui.js";
 import { navigate, currentQuery } from "../router.js";
 import * as api from "../api.js";
-import { CATEGORIES, catColor, entryCategory } from "../exercises.js";
+import { entryCategory } from "../exercises.js";
 import { ALL_CATS, isoOf, parseISO, longDate, plural, dayTotals, isEditableDay, exerciseLine, groupedExercises } from "../personal.js";
 
 export function calendarView() {
@@ -43,8 +43,7 @@ export function calendarView() {
         type: "button", class: "cal-day" + (row ? " has" : "") + (iso === today ? " today" : ""),
         disabled: iso > today, "aria-label": label, title: cats.join(", "), onclick: () => openDay(iso)
       }, h("span", { class: "cal-num" }, d),
-        h("span", { class: "cal-dots" }, cats.map(c => h("i", { style: { background: catColor(c) } }))),
-        bw ? h("span", { class: "cal-bw", "aria-hidden": "true" }) : null));
+        h("span", { class: "cal-check" }, row ? icon("check", 18) : null)));
     }
     calBox.replaceChildren(
       h("div", { class: "cal-head" },
@@ -52,9 +51,7 @@ export function calendarView() {
         h("div", { class: "center" }, h("h2", null, month.toLocaleDateString(undefined, { month: "long", year: "numeric" })),
           h("span", { class: "muted small" }, plural(trained, "training day"))),
         h("button", { type: "button", class: "icon-btn small cal-next", "aria-label": "Next month", disabled: isCurrent, onclick: () => changeMonth(1) }, icon("back", 18))),
-      h("div", { class: "cal-grid" }, cells),
-      h("div", { class: "cal-legend" }, CATEGORIES.map(c => h("span", null, h("i", { style: { background: catColor(c) } }), c)),
-        h("span", null, h("i", { class: "cal-bw-key" }), "Weigh-in")));
+      h("div", { class: "cal-grid" }, cells));
   }
 
   async function changeMonth(delta) {
