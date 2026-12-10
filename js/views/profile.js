@@ -19,9 +19,11 @@ export function profileView({ username }) {
     const stats = h("div", { class: "stats" });
     const drawStats = card => {
       if (!isMe && card.follower_count == null) {
-        stats.replaceChildren(h("p", { class: "muted small totals-locked" }, icon("lock", 14), " Follow to see their totals"));
+        stats.replaceChildren();          // not following: no totals, no caption
+        stats.hidden = true;
         return;
       }
+      stats.hidden = false;
       stats.replaceChildren(
         isMe ? h("a", { class: "stat", href: "#/train" }, h("b", null, card.workout_total ?? 0), h("span", null, "All-time workouts"))
              : stat(card.workout_total, "All-time workouts"),
