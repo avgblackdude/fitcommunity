@@ -69,18 +69,18 @@ export function icon(name, size = 22) {
   return span;
 }
 
-// ---- Avatars: initials on a color picked from the username ----
-const AV_COLORS = ["#d946ef", "#0ea5e9", "#10b981", "#8b5cf6", "#f59e0b", "#ef4444", "#14b8a6", "#ec4899", "#6366f1", "#84cc16"];
+// ---- Avatars: the person's photo, or a hand-drawn stick figure ----
+const STICK = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'
+  + '<circle cx="20" cy="11.5" r="5.2"/><path d="M20 16.8v11"/><path d="M11.5 21.5l8.5-2.6 8.5 2.6"/><path d="M20 27.8l-6 8M20 27.8l6 8"/></svg>';
+const photoOk = url => typeof url === "string" && /^https:\/\/[^/]+\/storage\/v1\/object\/public\/avatars\//.test(url);
 export function avatar(user, size = 40) {
-  const name = (user && (user.display_name || user.username)) || "?";
-  const parts = name.trim().split(/\s+/);
-  const initials = ((parts[0] || "?")[0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
-  let hash = 0;
-  for (const ch of (user && user.username) || name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return h("span", {
-    class: "avatar", "aria-hidden": "true",
-    style: { width: size + "px", height: size + "px", fontSize: Math.round(size * 0.4) + "px", background: AV_COLORS[hash % AV_COLORS.length] }
-  }, initials);
+  const box = h("span", { class: "avatar", "aria-hidden": "true", style: { width: size + "px", height: size + "px" } });
+  const stick = () => { box.classList.remove("has-photo"); box.innerHTML = STICK; };
+  if (user && photoOk(user.avatar_url)) {
+    box.classList.add("has-photo");
+    box.append(h("img", { src: user.avatar_url, alt: "", loading: "lazy", decoding: "async", onerror: stick }));
+  } else stick();
+  return box;
 }
 
 export const displayName = u => (u && (u.display_name || u.username)) || "Unknown";

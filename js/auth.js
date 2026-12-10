@@ -10,7 +10,8 @@ const redirectURL = () => location.origin + location.pathname;
 
 async function loadProfile() {
   if (!session.user) { session.profile = null; return; }
-  const { data } = await sb.from("profiles").select("id, username, display_name, bio, is_admin, is_banned")
+  // "*" so it keeps working whether or not newer columns (avatar_url, migration 016) exist yet
+  const { data } = await sb.from("profiles").select("*")
     .eq("id", session.user.id).maybeSingle();
   session.profile = data;
 }

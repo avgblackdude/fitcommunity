@@ -111,6 +111,35 @@ export async function profileByUsername(username) {
 export async function updateProfile({ display_name, bio }) {
   ok(await sb.from("profiles").update({ display_name, bio }).eq("id", me()));
 }
+// ---------- Profile photo (migration 016, public bucket "avatars") ----------
+// The photo is cropped to a square and shrunk in the browser first (also drops
+// phone camera location data), then saved as <my id>/avatar.jpg.
+export const PHOTO_MAX_INPUT = 15 * 1024 * 1024;
+export async function setProfilePhoto(blob) {
+  const path = `${me()}/avatar.jpg`;
+  ok(await sb.storage.from("avatars").upload(path, blob, { contentType: "image/jpeg", upsert: true, cacheControl: "3600" }));
+  const { data } = sb.storage.from("avatars").getPublicUrl(path);
+  const url = `${data.publicUrl}?v=${Date.now()}`;
+  ok(await sb.from("profiles").update({ avatar_url: url }).eq("id", me()));
+  return url;
+}
+export async function removeProfilePhoto() {
+  ok(await sb.from("profiles").update({ avatar_url: null }).eq("id", me()));
+  await sb.storage.from("avatars").remove([`${me()}/avatar.jpg`]).catch(() => {});
+}
+export async function adminClearPhoto(userId) {
+  ok(await sb.rpc("admin_clear_avatar", { uid: userId }));
+  await sb.storage.from("avatars").remove([`${userId}/avatar.jpg`]).catch(() => {});
+}
+// Engagement points (last 30 days) for these accounts: Map id -> score.
+// Never shown to anyone; Explore uses it to put active accounts first.
+export async function engagementScores(ids) {
+  const uniq = [...new Set(ids)].slice(0, 500);
+  if (!uniq.length) return new Map();
+  const rows = ok(await sb.rpc("engagement_scores", { uids: uniq })) || [];
+  return new Map(rows.map(r => [r.user_id, r.score]));
+}
+
 export async function follow(id) {
   const { error } = await sb.from("follows").insert({ follower_id: me(), followee_id: id });
   if (error && error.code !== "23505") throw error;
@@ -121,7 +150,7 @@ export async function searchPeople(term) {
   const t = term.replace(/[%_,()"\\*]/g, "").trim().slice(0, 40);
   if (!t) return [];
   const [rows, blocked] = await Promise.all([
-    sb.from("profiles").select("id, username, display_name")
+    sb.from("profiles").select("*")
       .or(`username.ilike.%${t}%,display_name.ilike.%${t}%`)
       .eq("is_banned", false).neq("id", me())
       .order("username").limit(25).then(ok),
@@ -184,7 +213,7 @@ export async function joinGroup(groupId) {
 }
 export async function leaveGroup(groupId) { ok(await sb.from("group_members").delete().eq("group_id", groupId).eq("user_id", me())); }
 export async function groupMembers(groupId) {
-  return ok(await sb.from("group_members").select("role, joined_at, profiles(id, username, display_name)")
+  return ok(await sb.from("group_members").select("role, joined_at, profiles(*)")
     .eq("group_id", groupId).order("joined_at").limit(200));
 }
 export async function myGroups() {
@@ -289,7 +318,7 @@ export async function deleteReview(id) { ok(await sb.from("gym_reviews").delete(
 // ---------- Notifications ----------
 export async function notifications() {
   return ok(await sb.from("notifications")
-    .select("*, actor:profiles!notifications_actor_fk(username, display_name), challenge:challenges(title)")
+    .select("*, actor:profiles!notifications_actor_fk(*), challenge:challenges(title)")
     .eq("recipient_id", me()).order("created_at", { ascending: false }).limit(60));
 }
 export async function unreadCount() {

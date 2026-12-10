@@ -22,11 +22,63 @@ function restPrefs() {
     h("label", { class: "field" }, h("span", null, "Rest length"), lenSel));
 }
 
+// Crop the middle square of a picture and shrink it to 320×320 JPEG
+async function squarePhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    if (!side) throw new Error("That picture couldn't be read.");
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 320;
+    canvas.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 320, 320);
+    const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.85));
+    if (!blob) throw new Error("That picture couldn't be read.");
+    return blob;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// Profile photo: change / remove. Having one counts toward engagement.
+function photoControls(p, onChange) {
+  let busy = false;
+  const pick = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file || busy) return;
+    if (!file.type.startsWith("image/")) { toast("Pick a picture file.", "error"); return; }
+    if (file.size > api.PHOTO_MAX_INPUT) { toast("That picture is too big (15 MB max).", "error"); return; }
+    busy = true; draw();
+    try { await api.setProfilePhoto(await squarePhoto(file)); await refreshProfile(); toast("Profile photo updated"); }
+    catch (err) { toast(/bucket|avatar_url|schema cache/i.test(err.message || "") ? "Photos aren't set up yet: run migration 016 in Supabase." : errMsg(err), "error"); }
+    busy = false; draw(); onChange();
+  } });
+  const box = h("div", { class: "photo-controls" });
+  function draw() {
+    const has = !!(session.profile && session.profile.avatar_url);
+    box.replaceChildren(
+      h("button", { type: "button", class: "btn ghost small", disabled: busy, onclick: () => pick.click() },
+        icon("upload", 16), busy ? "Saving…" : has ? "Change photo" : "Add a photo"),
+      has ? h("button", { type: "button", class: "btn ghost small", disabled: busy, onclick: async () => {
+        if (!(await confirmDialog("Remove your profile photo? You'll show as a stick figure again.", { ok: "Remove", danger: true }))) return;
+        busy = true; draw();
+        try { await api.removeProfilePhoto(); await refreshProfile(); toast("Photo removed"); }
+        catch (err) { toast(errMsg(err), "error"); }
+        busy = false; draw(); onChange();
+      } }, "Remove") : null,
+      pick);
+  }
+  draw();
+  return box;
+}
+
 export function settingsView() {
   const p = session.profile || {};
   const dn = h("input", { class: "input", maxlength: 40, value: p.display_name || "" });
   const bio = h("textarea", { class: "input", rows: 3, maxlength: 280, value: p.bio || "", placeholder: "Your training style, goals, favorite lift…" });
   const saveBtn = h("button", { class: "btn primary", type: "submit" }, "Save profile");
+  let meAvatar = avatar(p, 56);
   const profileForm = h("form", {
     class: "card",
     onsubmit: async e => {
@@ -40,8 +92,9 @@ export function settingsView() {
     h("h2", null, "Profile"),
     h("div", { class: "row settings-me" },
       h("a", { href: "#/u/" + p.username, class: "row settings-me-link", "aria-label": "View your profile" },
-        avatar(p, 56), h("div", null, h("b", null, displayName(p)), h("div", { class: "muted" }, "@" + (p.username || "")))),
+        meAvatar, h("div", null, h("b", null, displayName(p)), h("div", { class: "muted" }, "@" + (p.username || "")))),
       h("a", { href: "#/u/" + p.username, class: "btn ghost" }, "View profile")),
+    photoControls(p, () => meAvatar.replaceWith(meAvatar = avatar(session.profile, 56))),
     h("label", { class: "field" }, h("span", null, "Display name"), dn),
     h("label", { class: "field" }, h("span", null, "Bio"), bio),
     saveBtn);

@@ -1,4 +1,4 @@
-import { h, icon, avatar, displayName, spinner, empty, toast, errMsg, popupMenu } from "../ui.js";
+import { h, icon, avatar, displayName, spinner, empty, toast, errMsg, popupMenu, confirmDialog } from "../ui.js";
 import { navigate } from "../router.js";
 import { session } from "../auth.js";
 import * as api from "../api.js";
@@ -33,8 +33,13 @@ export function profileView({ username }) {
       e.stopPropagation();
       popupMenu(moreBtn, [
         { label: `Report @${p.username}`, action: () => reportFlow({ user_id: p.id }, "user") },
-        { label: `Block @${p.username}`, danger: true, action: () => blockFlow(p.id, p.username, () => navigate("/feed")) }
-      ]);
+        { label: `Block @${p.username}`, danger: true, action: () => blockFlow(p.id, p.username, () => navigate("/feed")) },
+        session.profile && session.profile.is_admin && p.avatar_url ? { label: "Remove profile photo (admin)", danger: true, action: async () => {
+          if (!(await confirmDialog(`Remove @${p.username}'s profile photo?`, { ok: "Remove", danger: true }))) return;
+          try { await api.adminClearPhoto(p.id); toast("Photo removed"); photo.replaceWith(photo = avatar({ ...p, avatar_url: null }, 84)); }
+          catch (e) { toast(errMsg(e), "error"); }
+        } } : null
+      ].filter(Boolean));
     } }, icon("more"));
 
     // Weekly goal + streak (personal, not a ranking); hidden without a goal
@@ -46,8 +51,9 @@ export function profileView({ username }) {
         h("span", { class: "muted small" }, `Goal: ${g.goal}× a week · ${g.this_week} this week`)].filter(Boolean));
       goalLine.hidden = false;
     }).catch(() => {});
+    let photo = avatar(p, 84);
     const header = h("section", { class: "card profile-head" },
-      avatar(p, 84),
+      photo,
       h("div", { class: "profile-info" },
         h("h1", null, displayName(p), p.is_admin ? h("span", { class: "badge" }, "Admin") : null),
         h("p", { class: "muted" }, "@" + p.username),

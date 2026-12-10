@@ -128,7 +128,7 @@ export async function blockFlow(userId, username, after) {
 export function postCard(p, { detail = false, onDeleted } = {}) {
   const isMine = session.user && p.author_id === session.user.id;
   const isAdmin = session.profile && session.profile.is_admin;
-  const author = { username: p.username, display_name: p.display_name };
+  const author = { username: p.username, display_name: p.display_name, avatar_url: p.avatar_url };
   const isWorkout = p.kind === "workout" && p.workout && Array.isArray(p.workout.exercises);
   const stats = isWorkout ? workoutStats(p.workout) : null;
   const isRecap = p.kind === "recap" && p.recap;
@@ -237,7 +237,7 @@ function editPost(p, card) {
 export function commentItem(c, postAuthorId, { onDeleted } = {}) {
   const isMine = session.user && c.author_id === session.user.id;
   const canDelete = isMine || (session.user && postAuthorId === session.user.id) || (session.profile && session.profile.is_admin);
-  const author = { username: c.username, display_name: c.display_name };
+  const author = { username: c.username, display_name: c.display_name, avatar_url: c.avatar_url };
   const el = h("div", { class: "comment" });
   const menuBtn = h("button", {
     class: "icon-btn small", "aria-label": "Comment options",
