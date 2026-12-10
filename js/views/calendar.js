@@ -27,9 +27,9 @@ export function calendarView() {
   function draw() {
     const y = month.getFullYear(), mo = month.getMonth();
     const daysIn = new Date(y, mo + 1, 0).getDate();
-    const startDow = new Date(y, mo, 1).getDay();
+    const startDow = (new Date(y, mo, 1).getDay() + 6) % 7;   // weeks start on Monday
     const isCurrent = isoOf(month).slice(0, 7) === today.slice(0, 7);
-    const cells = ["S", "M", "T", "W", "T", "F", "S"].map(d => h("span", { class: "cal-dow", "aria-hidden": "true" }, d));
+    const cells = ["Mon", "Tues", "Wed", "Thur", "Fri", "Sat", "Sun"].map(d => h("span", { class: "cal-dow", "aria-hidden": "true" }, d));
     for (let i = 0; i < startDow; i++) cells.push(h("span", { class: "cal-pad" }));
     let trained = 0;
     for (let d = 1; d <= daysIn; d++) {
