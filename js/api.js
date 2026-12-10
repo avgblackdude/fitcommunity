@@ -144,6 +144,8 @@ export async function follow(id) {
   const { error } = await sb.from("follows").insert({ follower_id: me(), followee_id: id });
   if (error && error.code !== "23505") throw error;
 }
+// Private profile on/off (migration 018). Going private also removes all your follows, both ways.
+export async function setProfilePrivate(on) { ok(await sb.rpc("set_profile_private", { p_private: !!on })); }
 export async function unfollow(id) { ok(await sb.from("follows").delete().eq("follower_id", me()).eq("followee_id", id)); }
 // Find people by username or display name. Leaves out you, banned accounts and people you blocked.
 export async function searchPeople(term) {
@@ -152,15 +154,15 @@ export async function searchPeople(term) {
   const [rows, blocked] = await Promise.all([
     sb.from("profiles").select("*")
       .or(`username.ilike.%${t}%,display_name.ilike.%${t}%`)
-      .eq("is_banned", false).neq("id", me())
-      .order("username").limit(25).then(ok),
+      .eq("is_banned", false).neq("id", me())      .order("username").limit(25).then(ok),
     sb.from("blocks").select("blocked_id").eq("blocker_id", me()).then(ok)
   ]);
   const hide = new Set((blocked || []).map(b => b.blocked_id));
   const low = t.toLowerCase();
   // Best matches first: exact username, then usernames starting with the term, then the rest
   const rank = p => p.username === low ? 0 : p.username.startsWith(low) ? 1 : 2;
-  return (rows || []).filter(p => !hide.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 20);
+  // private profiles aren't searchable (migration 018)
+  return (rows || []).filter(p => !hide.has(p.id) && !p.is_private).sort((a, b) => rank(a) - rank(b)).slice(0, 20);
 }
 
 // ---------- My exercises (custom exercises in the picker) ----------

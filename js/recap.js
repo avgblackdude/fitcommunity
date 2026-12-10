@@ -2,6 +2,7 @@
 import { h, icon, toast, errMsg, modal, fmtNum, todayISO } from "./ui.js";
 import { navigate } from "./router.js";
 import * as api from "./api.js";
+import { session } from "./auth.js";
 import { entryCategory } from "./exercises.js";
 import { addDaysISO, parseISO, num, toUnit, plural, signed, ALL_CATS, catTag } from "./personal.js";
 
@@ -92,7 +93,8 @@ export function recapCard(rows, weights, unit) {
         h("span", { class: "muted small grow" }, rangeLabel(r.week_start, r.week_end)),
         h("button", { type: "button", class: "icon-btn small", "aria-label": "Dismiss recap", onclick: dismiss }, icon("close", 18))),
       ...recapBody(r).filter(Boolean),
-      h("button", { type: "button", class: "btn primary block", onclick: () => share(r, dismiss) }, icon("upload", 18), "Share to feed"));
+      ...(session.profile && session.profile.is_private ? []   // private profiles don't post
+        : [h("button", { type: "button", class: "btn primary block", onclick: () => share(r, dismiss) }, icon("upload", 18), "Share to feed")]));
     el.hidden = false;
   })();
   return el;

@@ -44,9 +44,12 @@ function setUnread(n) {
 const loadMine = () => loadMyExercises(session.user && session.user.id, api.myExercises,
   { logged: api.loggedExercises, addMany: api.addMyExercises });
 
+// Private profiles only have the Personal tab (migration 018)
+const isPrivate = () => !!(session.profile && session.profile.is_private);
+
 async function startNotifications() {
   if (notifChannel) { sb.removeChannel(notifChannel); notifChannel = null; }
-  if (!session.user) { setUnread(0); return; }
+  if (!session.user || isPrivate()) { setUnread(0); return; }
   try { setUnread(await api.unreadCount()); } catch { /* ignore */ }
   notifChannel = sb.channel("notif-" + session.user.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `recipient_id=eq.${session.user.id}` },
@@ -87,8 +90,8 @@ function mainSwitch(path) {
   const cur = section(path);
   const items = [
     { href: "#/train", label: "Personal", on: cur === "personal" },
-    { href: "#/feed", label: "Social", on: cur === "social", badge: true }
-  ];
+    isPrivate() ? null : { href: "#/feed", label: "Social", on: cur === "social", badge: true }
+  ].filter(Boolean);
   return h("nav", { class: "subnav mainnav", "aria-label": "Main" }, items.map(it => h("a", {
     href: it.href, class: "subnav-link" + (it.on ? " on" : ""), "aria-current": it.on ? "page" : null
   }, it.label, it.badge ? badge() : null)));
@@ -114,7 +117,7 @@ function drawNav(path) {
     ...subs.map(l => h("a", { href: l.href, class: "side-link" + (l.on ? " on" : ""), "aria-current": l.on ? "page" : null },
       icon(l.ico), h("span", null, l.label), l.badge ? badge() : null)),
     cur === "social" ? h("a", { href: "#/new", class: "btn primary block side-post" }, icon("plus", 18), "New post") : null,
-    session.profile ? h("a", { href: "#/u/" + session.profile.username, class: "side-me" }, avatar(session.profile, 36),
+    session.profile && !isPrivate() ? h("a", { href: "#/u/" + session.profile.username, class: "side-me" }, avatar(session.profile, 36),
       h("span", null, h("b", null, session.profile.display_name || session.profile.username), h("small", { class: "muted" }, "@" + session.profile.username))) : null]);
 
   // Phone top bar
@@ -155,6 +158,7 @@ function render(r, params, query, path) {
   if (session.recovering && path !== "/reset") { navigate("/reset", { replace: true }); return; }
   if (!r) { navigate(session.user ? "/train" : "/", { replace: true }); return; }
   if (!r.opts.public && !session.user) { navigate("/login", { replace: true }); return; }
+  if (session.user && isPrivate() && section(path) === "social") { navigate("/train", { replace: true }); return; }
   drawNav(path);
   const el = r.handler(params, query);
   if (!el) return;
@@ -188,17 +192,21 @@ async function boot() {
       h("h3", null, "Can't load " + APP_NAME), h("p", null, "Check your internet connection and reload the page."))));
     return;
   }
-  let lastUser = session.user && session.user.id;
+  let lastUser = session.user && session.user.id, lastPrivate = isPrivate();
   onAuthChange(() => {
     const id = session.user && session.user.id;
     if (id !== lastUser) {
-      lastUser = id;
+      lastUser = id; lastPrivate = isPrivate();
       startNotifications();
       loadMine();
       if (!id) toast("You're logged out");
       resolve();                       // logged in/out: re-route
     } else if (session.recovering) {
       resolve();                       // password-reset link opened
+    } else if (isPrivate() !== lastPrivate) {
+      lastPrivate = isPrivate();       // went private / public: Social tab and alerts change
+      startNotifications();
+      resolve();
     } else {
       drawNav(currentPath());          // e.g. profile name changed; keep the page (and any typing) as is
     }

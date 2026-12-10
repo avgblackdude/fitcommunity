@@ -57,7 +57,7 @@ function photoControls(p, onChange) {
   const box = h("div", { class: "photo-controls" });
   function draw() {
     const has = !!(session.profile && session.profile.avatar_url);
-    box.replaceChildren(
+    box.replaceChildren(...[
       h("button", { type: "button", class: "btn ghost small", disabled: busy, onclick: () => pick.click() },
         icon("upload", 16), busy ? "Saving…" : has ? "Change photo" : "Add a photo"),
       has ? h("button", { type: "button", class: "btn ghost small", disabled: busy, onclick: async () => {
@@ -67,7 +67,7 @@ function photoControls(p, onChange) {
         catch (err) { toast(errMsg(err), "error"); }
         busy = false; draw(); onChange();
       } }, "Remove") : null,
-      pick);
+      pick].filter(Boolean));
   }
   draw();
   return box;
@@ -93,7 +93,7 @@ export function settingsView() {
     h("div", { class: "row settings-me" },
       h("a", { href: "#/u/" + p.username, class: "row settings-me-link", "aria-label": "View your profile" },
         meAvatar, h("div", null, h("b", null, displayName(p)), h("div", { class: "muted" }, "@" + (p.username || "")))),
-      h("a", { href: "#/u/" + p.username, class: "btn ghost" }, "View profile")),
+      p.is_private ? null : h("a", { href: "#/u/" + p.username, class: "btn ghost" }, "View profile")),
     photoControls(p, () => meAvatar.replaceWith(meAvatar = avatar(session.profile, 56))),
     h("label", { class: "field" }, h("span", null, "Display name"), dn),
     h("label", { class: "field" }, h("span", null, "Bio"), bio),
@@ -120,6 +120,51 @@ export function settingsView() {
       h("label", { class: "field grow" }, h("span", null, "Default weight unit"), unitSel),
       h("label", { class: "field grow" }, h("span", null, "Distance unit"), distSel)),
     restPrefs());
+
+  // Privacy: private profiles only have the Personal tab (migration 018)
+  const privacy = h("div", { class: "card" });
+  const askPrivacy = goPrivate => new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); close(); } };
+    const body = goPrivate ? [
+      h("p", null, h("b", null, "Going private means:")),
+      h("ul", { class: "privacy-list" },
+        h("li", null, "You'll only have the Personal tab (Training, Calendar, Tracking). No feed, explore, groups, alerts, posting, liking or commenting."),
+        h("li", null, "People can't find you in search, follow you, or view your profile."),
+        h("li", null, h("b", null, "You'll unfollow everyone and lose all your followers. This can't be undone."),
+          " If you go public again, your Followers and Following start at 0."),
+        h("li", null, "Posts, comments and likes you've already made stay visible."))
+    ] : [h("p", null, "Social comes back and people can find and follow you again. Your Followers and Following start at 0.")];
+    const close = modal(goPrivate ? "Make your profile private?" : "Make your profile public?", [
+      ...body,
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onclick: () => finish(false) }, "Cancel"),
+        h("button", { class: "btn " + (goPrivate ? "danger" : "primary"), onclick: () => finish(true) }, goPrivate ? "Go private" : "Go public"))
+    ], { onClose: () => { if (!done) { done = true; resolve(false); } } });
+  });
+  const drawPrivacy = () => {
+    const isPriv = !!(session.profile && session.profile.is_private);
+    const btn = h("button", { class: "btn " + (isPriv ? "primary" : "ghost"), onclick: async () => {
+      if (!(await askPrivacy(!isPriv))) return;
+      btn.disabled = true;
+      try {
+        await api.setProfilePrivate(!isPriv);
+        await refreshProfile();          // the app switches the Social tab off / on
+        toast(isPriv ? "Your profile is public" : "Your profile is private");
+        drawPrivacy();
+      } catch (e) {
+        const missing = /set_profile_private|PGRST202/i.test((e && (e.code + " " + e.message)) || "");
+        toast(missing ? "Private profiles aren't set up yet (run migration 018)" : errMsg(e), "error");
+        btn.disabled = false;
+      }
+    } }, icon(isPriv ? "groups" : "lock", 18), isPriv ? "Make profile public" : "Make profile private");
+    privacy.replaceChildren(h("h2", null, "Privacy"),
+      h("p", { class: "muted small" }, isPriv
+        ? "Your profile is private. Only the Personal tab is available and nobody can find or follow you."
+        : "Your profile is public. Anyone signed in can find you, follow you and see your posts."),
+      btn);
+  };
+  drawPrivacy();
 
   // Blocked users
   const blockedList = h("div", null, spinner());
@@ -156,8 +201,8 @@ export function settingsView() {
 
   return h("div", { class: "page" },
     h("div", { class: "page-head" }, h("h1", null, "Settings")),
-    profileForm, prefs,
-    h("div", { class: "card" }, h("h2", null, "Blocked users"), blockedList),
+    profileForm, prefs, privacy,
+    p.is_private ? null : h("div", { class: "card" }, h("h2", null, "Blocked users"), blockedList),
     h("div", { class: "card" }, h("h2", null, "Account"),
       h("p", { class: "muted small" }, "Signed in as ", session.user ? session.user.email : ""),
       h("div", { class: "row wrap" },

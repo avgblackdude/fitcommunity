@@ -67,6 +67,17 @@ export function profileView({ username }) {
       goalLine.hidden = false;
     }).catch(() => {});
     let photo = avatar(p, 84);
+    // Private profile (migration 018): just who it is, nothing else
+    if (p.is_private && !isMe) {
+      page.replaceChildren(h("section", { class: "card profile-head" },
+        photo,
+        h("div", { class: "profile-info" },
+          h("h1", null, displayName(p)),
+          h("p", { class: "muted" }, "@" + p.username),
+          h("p", { class: "muted small totals-locked" }, icon("lock", 14), " This account is private"),
+          h("div", { class: "row" }, moreBtn))));
+      return;
+    }
     const header = h("section", { class: "card profile-head" },
       photo,
       h("div", { class: "profile-info" },

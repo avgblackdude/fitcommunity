@@ -117,7 +117,7 @@ export function trainView() {
           h("textarea", { class: "input", rows: 2, maxlength: 1000, value: day.notes, placeholder: "How did it feel? (optional)",
             oninput: e => { day.notes = e.target.value; scheduleSave(); } })));
       }
-      if (saved) body.push(h("button", { type: "button", class: "btn ghost block", onclick: shareDay }, icon("upload", 18), "Share this workout to the feed"));
+      if (saved && !(session.profile && session.profile.is_private)) body.push(h("button", { type: "button", class: "btn ghost block", onclick: shareDay }, icon("upload", 18), "Share this workout to the feed"));
     } else {
       if (saved && saved.notes) body.push(h("p", { class: "pre muted day-notes-ro" }, saved.notes));
       body.push(h("p", { class: "muted small center" }, `Days older than ${EDIT_DAYS} days can't be edited.`));
