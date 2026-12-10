@@ -1,7 +1,7 @@
 // Service worker: keeps the app shell available offline.
 // Same-origin files: network first (so updates show right away), cache as fallback.
 // Supabase data/API calls are never cached.
-const CACHE = "fc-shell-v41";
+const CACHE = "fc-shell-v42";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./css/app.css",
   "./js/app.js", "./js/config.js", "./js/supabase.js", "./js/ui.js", "./js/router.js", "./js/auth.js",
@@ -15,7 +15,9 @@ const SHELL = [
 const CDN = "https://cdn.jsdelivr.net/";
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE)
+    .then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", e => {
@@ -31,7 +33,9 @@ self.addEventListener("fetch", e => {
 
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req).then(res => {
+      // no-cache: always ask the server whether the file changed (GitHub Pages lets browsers
+      // reuse files for 10 minutes otherwise, so phones kept showing the old version)
+      fetch(req, { cache: "no-cache" }).then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
         return res;
       }).catch(() => caches.match(req).then(r => r || caches.match("./index.html")))

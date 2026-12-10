@@ -211,5 +211,21 @@ boot();
 
 // ---------- PWA: offline app shell ----------
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+  const hadWorker = !!navigator.serviceWorker.controller;
+  let shownAt = Date.now(), reloadWhenHidden = false;
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").then(reg => {
+    // Phones keep the installed app open in the background: check for a new version on return
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { if (reloadWhenHidden) location.reload(); return; }
+      shownAt = Date.now();
+      reg.update().catch(() => {});
+    });
+  }).catch(() => {}));
+  // A new version took over: reload to show it. Right away if the app was just opened,
+  // otherwise next time it goes to the background, so nothing being typed is lost.
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadWorker) return;                       // first install, page is already current
+    if (Date.now() - shownAt < 10000) location.reload();
+    else reloadWhenHidden = true;
+  });
 }
