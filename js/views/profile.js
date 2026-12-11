@@ -16,38 +16,27 @@ export function profileView({ username }) {
     if (!p) { page.replaceChildren(empty("User not found", `There's no one called @${username}.`)); return; }
     const isMe = session.user && p.id === session.user.id;
 
-    // Totals (All-time workouts · Followers · Following) are only for you and your followers;
-    // the server sends nulls to everyone else.
+    // Shared Workouts · Bookmarks, shown to everyone signed in (migration 020)
     const stat = (n, label) => h("div", { class: "stat" }, h("b", null, n ?? 0), h("span", null, label));
     const stats = h("div", { class: "stats" });
-    const drawStats = card => {
-      if (!isMe && card.follower_count == null) {
-        stats.replaceChildren();          // not following: no totals, no caption
-        stats.hidden = true;
-        return;
-      }
-      stats.hidden = false;
-      stats.replaceChildren(
-        isMe ? h("a", { class: "stat", href: "#/train" }, h("b", null, card.workout_total ?? 0), h("span", null, "All-time workouts"))
-             : stat(card.workout_total, "All-time workouts"),
-        stat(card.follower_count, "Followers"),
-        stat(card.following_count, "Following"));
-    };
+    const drawStats = card => stats.replaceChildren(
+      stat(card.shared_workout_count, "Shared Workouts"),
+      stat(card.bookmark_count, "Bookmarks"));
     drawStats(p);
-    let following = p.is_following;
-    const followBtn = h("button", { class: "btn " + (following ? "ghost" : "primary"), onclick: async () => {
+    // Bookmark a person (stored as a follow: their posts show in Feed › Bookmarked)
+    let marked = p.is_following;
+    const followBtn = h("button", { class: "btn " + (marked ? "ghost" : "primary"), onclick: async () => {
       followBtn.disabled = true;
       try {
-        if (following) await api.unfollow(p.id); else await api.follow(p.id);
-        following = !following;
-        followBtn.textContent = following ? "Following" : "Follow";
-        followBtn.className = "btn " + (following ? "ghost" : "primary");
-        // Following unlocks their totals, unfollowing hides them again
-        const fresh = await api.profileByUsername(p.username).catch(() => null);
+        if (marked) await api.unfollow(p.id); else await api.follow(p.id);
+        marked = !marked;
+        followBtn.textContent = marked ? "Bookmarked" : "Bookmark";
+        followBtn.className = "btn " + (marked ? "ghost" : "primary");
+        const fresh = await api.profileByUsername(p.username).catch(() => null);   // updated Bookmarks count
         if (fresh) drawStats(fresh);
       } catch (e) { toast(errMsg(e), "error"); }
       followBtn.disabled = false;
-    } }, following ? "Following" : "Follow");
+    } }, marked ? "Bookmarked" : "Bookmark");
 
     const moreBtn = h("button", { class: "icon-btn", "aria-label": "More options", onclick: e => {
       e.stopPropagation();
@@ -95,7 +84,6 @@ export function profileView({ username }) {
           isMe ? h("a", { class: "btn ghost", href: "#/settings" }, "Edit profile") : [followBtn, moreBtn])));
 
     page.replaceChildren(header,
-      h("h2", { class: "section-title" }, "Posts"),
       postList(before => api.feed({ authorId: p.id, before }), {
         emptyEl: empty(isMe ? "You haven't posted yet" : "No posts yet", null,
           isMe ? h("a", { class: "btn primary", href: "#/new" }, "Create your first post") : null)

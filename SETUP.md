@@ -29,6 +29,7 @@ Setup takes about 15 minutes. Everything here runs on free plans.
      - `supabase/migrations/017_private_totals.sql` makes the profile totals (All-time workouts, Followers, Following) **private**: only you and people who follow you can see them. Everyone else sees "Follow to see their totals". It also stops users from reading other people's follow lists directly. Until it's run, the totals are visible to everyone.
      - `supabase/migrations/018_private_profiles.sql` adds **private profiles** (Settings › Privacy). A private account only has the Personal tab. It can't post, like, comment, follow or join groups, and the database enforces this too. It isn't searchable and nobody can follow it. Going private removes all of its follows both ways, so going public again starts at 0 followers and 0 following. Old posts stay visible. Until it's run, the Privacy button shows "run migration 018".
     - `supabase/migrations/019_fix_private_guard.sql` fixes a bug in 018 that made posting, commenting, liking and joining groups fail with `record "new" has no field "followee_id"`. Run it right after 018.
+    - `supabase/migrations/020_bookmarks.sql`: "Follow" is now called **Bookmark** (existing follows become bookmarks). Profiles show **Shared Workouts** and **Bookmarks** to everyone signed in. Until it's run, both numbers show 0.
    - PR detection and the "Do this workout" button need no migration.
 
 ## 2. Connect the app to it

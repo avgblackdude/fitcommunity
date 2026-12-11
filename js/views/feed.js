@@ -10,11 +10,11 @@ export function feedView() {
   const scope = currentQuery().get("tab") === "following" ? "following" : "all";
   const tabs = h("div", { class: "seg", role: "tablist" },
     h("a", { href: "#/feed", class: "seg-btn" + (scope === "all" ? " on" : ""), role: "tab", "aria-selected": String(scope === "all") }, "Everyone"),
-    h("a", { href: "#/feed?tab=following", class: "seg-btn" + (scope === "following" ? " on" : ""), role: "tab", "aria-selected": String(scope === "following") }, "Following"));
+    h("a", { href: "#/feed?tab=following", class: "seg-btn" + (scope === "following" ? " on" : ""), role: "tab", "aria-selected": String(scope === "following") }, "Bookmarked"));
 
   const list = postList(before => api.feed({ scope, before }), {
     emptyEl: scope === "following"
-      ? empty("Your following feed is empty", "Follow people from their profile to see their sessions here.", h("a", { class: "btn ghost", href: "#/feed" }, "Browse everyone"))
+      ? empty("No bookmarked people yet", "Bookmark people from their profile to see their sessions here.", h("a", { class: "btn ghost", href: "#/feed" }, "Browse everyone"))
       : empty("No sessions shared yet", "Log a workout on your Personal tab and share it here.", h("a", { class: "btn primary", href: "#/train?add=1" }, "Log a workout"))
   });
 
@@ -107,9 +107,9 @@ function trainedTodayStrip() {
     catch { box.remove(); return; }       // e.g. the database update hasn't been run yet
     const others = people.filter(p => p.user_id !== meId);
     const trained = others.filter(p => p.trained).length;
-    count.textContent = others.length ? `${trained} of ${others.length} you follow` : "";
+    count.textContent = others.length ? `${trained} of ${others.length} you bookmarked` : "";
     row.replaceChildren(...people.map(p => person(p, p.user_id === meId)));
-    if (!others.length) row.append(h("span", { class: "today-hint" }, "Search people above and follow them to see who trained today."));
+    if (!others.length) row.append(h("span", { class: "today-hint" }, "Search people above and bookmark them to see who trained today."));
   })();
   return box;
 }

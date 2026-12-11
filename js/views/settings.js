@@ -130,11 +130,11 @@ export function settingsView() {
       h("p", null, h("b", null, "Going private means:")),
       h("ul", { class: "privacy-list" },
         h("li", null, "You'll only have the Personal tab (Training, Calendar, Tracking). No feed, explore, groups, alerts, posting, liking or commenting."),
-        h("li", null, "People can't find you in search, follow you, or view your profile."),
-        h("li", null, h("b", null, "You'll unfollow everyone and lose all your followers. This can't be undone."),
-          " If you go public again, your Followers and Following start at 0."),
+        h("li", null, "People can't find you in search, bookmark you, or view your profile."),
+        h("li", null, h("b", null, "You'll lose all your bookmarks, both the people you bookmarked and everyone who bookmarked you. This can't be undone."),
+          " If you go public again, your Bookmarks start at 0."),
         h("li", null, "Posts, comments and likes you've already made stay visible."))
-    ] : [h("p", null, "Social comes back and people can find and follow you again. Your Followers and Following start at 0.")];
+    ] : [h("p", null, "Social comes back and people can find and bookmark you again. Your Bookmarks start at 0.")];
     const close = modal(goPrivate ? "Make your profile private?" : "Make your profile public?", [
       ...body,
       h("div", { class: "row end" },
@@ -160,8 +160,8 @@ export function settingsView() {
     } }, icon(isPriv ? "groups" : "lock", 18), isPriv ? "Make profile public" : "Make profile private");
     privacy.replaceChildren(h("h2", null, "Privacy"),
       h("p", { class: "muted small" }, isPriv
-        ? "Your profile is private. Only the Personal tab is available and nobody can find or follow you."
-        : "Your profile is public. Anyone signed in can find you, follow you and see your posts."),
+        ? "Your profile is private. Only the Personal tab is available and nobody can find or bookmark you."
+        : "Your profile is public. Anyone signed in can find you, bookmark you and see your posts."),
       btn);
   };
   drawPrivacy();
