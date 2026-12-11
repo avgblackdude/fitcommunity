@@ -1,11 +1,11 @@
 // Personal › Tracking: progression for bodyweight and every lift
 // (heaviest set and total volume per day; max reps for bodyweight-only moves).
-import { h, icon, spinner, toast, errMsg, confirmDialog, modal, fmtNum, todayISO, debounce } from "../ui.js";
+import { h, icon, spinner, toast, errMsg, confirmDialog, fmtNum, todayISO, debounce } from "../ui.js";
 import { onLeave } from "../router.js";
 import * as api from "../api.js";
-import { CATEGORIES } from "../exercises.js";
+import { exercisePicker } from "../exercisePicker.js";
 import { longDate, shortDate, plural, signed, toUnit, displayUnit, catTag, buildLifts } from "../personal.js";
-import { lineChart, sparkline, rangeToggle, inRange, rangeKey, longDay as rowDate } from "../chart.js";
+import { lineChart, rangeToggle, inRange, rangeKey, longDay as rowDate } from "../chart.js";
 
 const METRICS = { top: "Heaviest set", volume: "Volume", reps: "Max reps" };
 
@@ -20,9 +20,10 @@ export function trackingView(params, query) {
   let bwRange = rangeKey(localStorage.getItem("fc.bwRange"), "1m");
   let liftRange = rangeKey(localStorage.getItem("fc.liftRange"), "all");
   let metric = "top";
-  let selectedKey = null;
+  let picked = null;                  // { name, category } chosen from the Exercise list (not remembered between visits)
   let bwSel = null, liftSel = null;   // the date picked on each chart (kept across redraws)
-  let filterText = "", filterCat = "All", showAllWeights = false;
+  let showAllWeights = false;
+  const keyOf = name => name.trim().toLowerCase();   // same key as buildLifts
 
   const bwBox = h("section", { class: "card trk" }, spinner());
   const liftBox = h("section", { class: "card trk" }, spinner());
@@ -77,20 +78,24 @@ export function trackingView(params, query) {
 
   // ---------------- Selected lift ----------------
   function drawLift() {
-    if (!lifts.length) {
-      liftBox.replaceChildren(h("p", { class: "muted" }, "No lifts logged yet. Add exercises with sets in the ",
+    // Nothing picked (every visit starts this way): just the "Choose a lift" button
+    const lift = picked && lifts.find(l => l.key === keyOf(picked.name));
+    const pickBtn = h("button", { type: "button", class: "btn ghost block trk-pick", onclick: openPicker },
+      picked
+        ? [h("span", { class: "trk-pick-main" }, h("b", null, lift ? lift.name : picked.name), catTag(lift ? lift.category : picked.category),
+             lift ? h("span", { class: "muted small" }, plural(lift.days.length, "session")) : null),
+           h("span", { class: "muted small" }, "Change")]
+        : [icon("search", 18), "Choose a lift"]);
+    if (!picked) {
+      liftBox.replaceChildren(pickBtn, lifts.length ? "" : h("p", { class: "muted" }, "No lifts logged yet. Add exercises with sets in the ",
         h("a", { href: "#/train" }, "Training"), " tab to track your progress."));
       return;
     }
-    // Nothing picked (every visit starts this way): just the "Choose a lift" button
-    const lift = lifts.find(l => l.key === selectedKey);
-    const pickBtn = h("button", { type: "button", class: "btn ghost block trk-pick", onclick: openPicker },
-      lift
-        ? [h("span", { class: "trk-pick-main" }, h("b", null, lift.name), catTag(lift.category),
-             h("span", { class: "muted small" }, plural(lift.days.length, "session"))),
-           h("span", { class: "muted small" }, "Change")]
-        : [icon("search", 18), "Choose a lift"]);
-    if (!lift) { selectedKey = null; liftBox.replaceChildren(pickBtn); return; }
+    if (!lift) {
+      liftBox.replaceChildren(pickBtn, h("p", { class: "muted center" }, "No sessions logged yet. Log it in ",
+        h("a", { href: "#/train" }, "Training"), " to see your progress."));
+      return;
+    }
     const metrics = lift.bodyweightOnly ? ["reps"] : ["top", "volume"];
     if (!metrics.includes(metric)) metric = metrics[0];
     const u = metric === "reps" ? "reps" : unit;
@@ -118,39 +123,19 @@ export function trackingView(params, query) {
       stats, chart);
   }
 
-  // ---------------- Lift picker popup (search + body-part chips) ----------------
+  // ---------------- The shared "Exercise list" popup (pick-only here, no cardio) ----------------
   function openPicker() {
-    const cats = ["All", ...CATEGORIES.filter(c => lifts.some(l => l.category === c)), ...(lifts.some(l => l.category === "Other") ? ["Other"] : [])];
-    const chips = h("div", { class: "picker-chips", role: "tablist" });
-    const list = h("div", { class: "trk-list trk-pick-list" });
-    const search = h("input", { class: "input", type: "search", placeholder: "Search your lifts", "aria-label": "Search your lifts", value: filterText,
-      oninput: debounce(e => { filterText = e.target.value; drawItems(); }, 150) });
-    function drawChips() {
-      chips.replaceChildren(...cats.map(c => h("button", {
-        type: "button", class: "picker-chip" + (filterCat === c ? " on" : ""), role: "tab", "aria-selected": String(filterCat === c),
-        onclick: () => { filterCat = c; drawChips(); drawItems(); }
-      }, c)));
-    }
-    function drawItems() {   // only the list re-renders, so the search box keeps focus
-      const t = filterText.trim().toLowerCase();
-      const items = lifts.filter(l => (filterCat === "All" || l.category === filterCat) && (!t || l.key.includes(t)));
-      list.replaceChildren(...(items.length ? items.map(l => {
-        const m = l.bodyweightOnly ? "reps" : "top", u = l.bodyweightOnly ? "reps" : unit;
-        const pts = l.days.map(d => ({ d: d.d, v: d[m] }));
-        const best = Math.max(...pts.map(p => p.v)), latest = pts[pts.length - 1].v;
-        return h("button", { type: "button", class: "trk-lift" + (l.key === selectedKey ? " on" : ""), onclick: () => {
-          if (l.key !== selectedKey) liftSel = null;   // new lift: no point picked on its chart yet
-          selectedKey = l.key; close(); drawLift();
-        } },
-          h("span", { class: "trk-lift-main" }, h("b", null, l.name),
-            h("span", { class: "muted small" }, `${plural(l.days.length, "session")} · last ${shortDate(l.last)}`)),
-          sparkline(pts),
-          h("span", { class: "trk-lift-nums" }, h("b", null, `${fmtNum(latest)} ${u}`), h("span", { class: "muted small" }, `best ${fmtNum(best)}`)));
-      }) : [h("p", { class: "muted center" }, "No lifts match.")]));
-    }
-    drawChips(); drawItems();
-    const close = modal("Choose a lift", [search, chips, list]);
-    setTimeout(() => search.focus(), 0);
+    const byKey = new Map(lifts.map(l => [l.key, l]));
+    exercisePicker({
+      excludeCats: ["Cardio"],
+      extra: lifts.map(l => ({ name: l.name, category: l.category })),   // logged names not in the library
+      current: picked ? keyOf(picked.name) : null,
+      note: e => { const l = byKey.get(keyOf(e.name)); return l ? plural(l.days.length, "session") : "Not logged yet"; },
+      onPick: (name, category) => {
+        if (!picked || keyOf(picked.name) !== keyOf(name)) liftSel = null;   // new lift: no point picked yet
+        picked = { name, category }; drawLift();
+      }
+    });
   }
 
   function drawAll() { lifts = buildLifts(workouts, unit); drawBodyweight(); drawLift(); }

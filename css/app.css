@@ -502,7 +502,6 @@ a.list-row:hover { background: var(--surface-2); }
 .trk-pick-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .trk-pick-main b { font-size: 1.15rem; }
 .trk-pick-main .cat-tag { font-size: .66rem; padding: 2px 8px; }
-.trk-pick-list { max-height: 60vh; overflow: auto; margin-top: 10px; }
 .trk-controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
 .trk-lift-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .trk-lift-name h3 { margin: 0; font-size: 1.25rem; }
@@ -559,6 +558,7 @@ a.list-row:hover { background: var(--surface-2); }
   padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-weight: 600;
 }
 .picker-item:hover, .picker-item:focus-visible { border-color: var(--accent); }
+.picker-item.on { border-color: var(--ink, var(--text)); border-width: 2px; font-weight: 700; }   /* the one already picked */
 .picker-custom { border-style: dashed; color: var(--accent); }
 .picker-custom > span:first-child { display: inline-flex; align-items: center; gap: 4px; }
 .picker-row { display: flex; align-items: center; gap: 6px; }
