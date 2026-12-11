@@ -43,13 +43,15 @@ export function trackingView() {
       tile(`${fmtNum(cur.v)} ${unit}`, "Current · " + shortDate(cur.d)),
       monthAgo ? tile(`${signed(cur.v - monthAgo.v)} ${unit}`, "Last 30 days") : null,
       pts.length > 1 ? tile(`${signed(cur.v - pts[0].v)} ${unit}`, "Since " + shortDate(pts[0].d)) : null);
-    // Average weight: sum of the weigh-ins in each window ÷ days weighed in (one weigh-in per day)
-    const averages = h("div", { class: "trk-stats trk-avgs" }, RANGES.map(([key, , name]) => {
-      const inWin = inRange(pts, key);
-      if (!inWin.length) return tile("—", `${name} · No weigh-ins`);
-      const avg = inWin.reduce((s, p) => s + p.v, 0) / inWin.length;
-      return tile(`${fmtNum(Math.round(avg * 10) / 10)} ${unit}`, `${name} · ${plural(inWin.length, "day")}`);
-    }));
+    // Average weight for the selected range: sum of its weigh-ins ÷ days weighed in (one weigh-in per day)
+    // (with a single weigh-in there are no range buttons, so it's all time)
+    const avgKey = pts.length > 1 ? bwRange : "all", avgPts = inRange(pts, avgKey);
+    const rangeName = (RANGES.find(r => r[0] === avgKey) || RANGES[RANGES.length - 1])[2];
+    const average = avgPts.length
+      ? tile(`${fmtNum(Math.round(avgPts.reduce((s, p) => s + p.v, 0) / avgPts.length * 10) / 10)} ${unit}`,
+          `Average · ${rangeName} · ${plural(avgPts.length, "day")}`)
+      : tile("—", `Average · ${rangeName} · No weigh-ins`);
+    stats.append(average);
     const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(bwBox), unit, label: "Bodyweight" })
       : h("p", { class: "muted center" }, pts.length < 2 ? "Log at least two weigh-ins to see your trend." : "No weigh-ins in this range. Try a longer one.");
 
@@ -67,9 +69,7 @@ export function trackingView() {
             catch (e) { toast(errMsg(e), "error"); }
           } }, icon("close", 16))));
     });
-    bwBox.replaceChildren(head, stats,
-      h("h3", { class: "trk-sub" }, "Average weight"), averages,
-      chart,
+    bwBox.replaceChildren(head, stats, chart,
       h("h3", { class: "trk-sub" }, "Recent weigh-ins"),
       h("div", { class: "trk-list" }, list),
       desc.length > 5 ? h("button", { type: "button", class: "btn ghost small", onclick: () => { showAllWeights = !showAllWeights; drawBodyweight(); } },
