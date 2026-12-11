@@ -494,6 +494,15 @@ a.list-row:hover { background: var(--surface-2); }
 .trk-stat { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .trk-stat b { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .trk-stat span { font-size: .76rem; color: var(--muted); font-weight: 600; }
+.trk-head-end { justify-content: flex-end; }
+/* Lifts tab: "Choose a lift" / current lift button + its popup list */
+.trk-pick { justify-content: space-between; gap: 10px; text-align: left; min-height: 52px; }
+.trk-pick > .ico:first-child { margin-right: -4px; }
+.trk-pick:has(> .ico:first-child) { justify-content: center; }
+.trk-pick-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.trk-pick-main b { font-size: 1.15rem; }
+.trk-pick-main .cat-tag { font-size: .66rem; padding: 2px 8px; }
+.trk-pick-list { max-height: 60vh; overflow: auto; margin-top: 10px; }
 .trk-controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
 .trk-lift-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .trk-lift-name h3 { margin: 0; font-size: 1.25rem; }
