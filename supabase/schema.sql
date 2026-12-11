@@ -1975,8 +1975,11 @@ begin
     raise exception 'Private accounts can''t use Social. Make your profile public in Settings first.'
       using errcode = 'P0001';
   end if;
-  if tg_table_name = 'follows' and exists (select 1 from public.profiles where id = new.followee_id and is_private) then
-    raise exception 'This account is private.' using errcode = 'P0001';
+  -- Nested on purpose: new.followee_id only exists on follows (see 019)
+  if tg_table_name = 'follows' then
+    if exists (select 1 from public.profiles where id = new.followee_id and is_private) then
+      raise exception 'This account is private.' using errcode = 'P0001';
+    end if;
   end if;
   return new;
 end $$;

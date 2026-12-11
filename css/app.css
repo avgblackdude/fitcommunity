@@ -576,6 +576,11 @@ a.list-row:hover { background: var(--surface-2); }
 .ex-group .cat-tag { align-self: flex-start; font-size: .66rem; padding: 2px 8px; }
 .ex-group .ex-list { margin: 0; gap: 4px; }
 .ex-group .ex-list li { border-bottom: 0; padding-bottom: 0; }
+/* Workout posts: exercises in the order they were done */
+.ex-ordered .ex-list { margin: 0; gap: 6px; }
+.ex-ordered .ex-list li { align-items: center; }
+.ex-ordered .ex-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ex-ordered .cat-tag { font-size: .66rem; padding: 2px 8px; }
 .more-ex { font-size: .85rem; font-weight: 700; color: var(--accent); align-self: flex-start; }
 .post-body.caption { font-size: .95rem; color: var(--muted); }
 .post-body.caption.clamp { -webkit-line-clamp: 3; }

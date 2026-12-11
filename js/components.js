@@ -64,29 +64,24 @@ export function statTiles(w) {
     tile(s.count, s.count === 1 ? "exercise" : "exercises"));
 }
 
-// Exercises grouped by body part. `limit` shows only the first N exercises.
+// Exercises in the order they were done, each tagged with its body part.
+// `limit` shows only the first N exercises.
 export function workoutView(w, { limit = Infinity } = {}) {
   if (!w || !Array.isArray(w.exercises)) return null;
-  let shown = 0;
-  const groups = CAT_ORDER.map(cat => {
-    const items = w.exercises.filter(ex => entryCategory(ex) === cat);
-    const rows = [];
-    for (const ex of items) {
-      if (shown >= limit) break;
-      shown++;
-      let detail;
-      if (ex.cardio) {
-        detail = [ex.cardio.minutes ? fmtNum(ex.cardio.minutes) + " min" : "",
-          ex.cardio.distance ? fmtNum(ex.cardio.distance) + " " + (ex.cardio.distUnit || w.distUnit || "mi") : ""].filter(Boolean).join(" · ");
-      } else {
-        detail = setsText(ex.sets);
-      }
-      rows.push(h("li", null, h("span", { class: "ex-name" }, ex.name || "Exercise"), h("span", { class: "ex-sets" }, detail || "—")));
-    }
-    return rows.length ? h("div", { class: "ex-group", style: { "--cat": catColor(cat) } },
-      h("span", { class: "cat-tag" }, cat), h("ul", { class: "ex-list" }, rows)) : null;
-  }).filter(Boolean);
-  return h("div", { class: "ex-groups" }, groups);
+  const rows = w.exercises.slice(0, limit).map((ex, i) => {
+    const cat = entryCategory(ex);
+    const detail = ex.cardio
+      ? [ex.cardio.minutes ? fmtNum(ex.cardio.minutes) + " min" : "",
+         ex.cardio.distance ? fmtNum(ex.cardio.distance) + " " + (ex.cardio.distUnit || w.distUnit || "mi") : ""].filter(Boolean).join(" · ")
+      : setsText(ex.sets);
+    return h("li", { style: { "--cat": catColor(cat) } },
+      h("span", { class: "ex-title" },
+        h("span", { class: "ex-no" }, i + 1),
+        h("span", { class: "ex-name" }, ex.name || "Exercise"),
+        h("span", { class: "cat-tag" }, cat)),
+      h("span", { class: "ex-sets" }, detail || "—"));
+  });
+  return h("div", { class: "ex-groups ex-ordered" }, h("ul", { class: "ex-list" }, rows));
 }
 
 export function prView(pr) {
