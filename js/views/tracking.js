@@ -5,7 +5,7 @@ import { onLeave } from "../router.js";
 import * as api from "../api.js";
 import { CATEGORIES } from "../exercises.js";
 import { longDate, shortDate, plural, signed, toUnit, displayUnit, catTag, buildLifts } from "../personal.js";
-import { lineChart, sparkline, rangeToggle, inRange, rangeKey, RANGES } from "../chart.js";
+import { lineChart, sparkline, rangeToggle, inRange, rangeKey } from "../chart.js";
 
 const rowDate = iso => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric" });
 const METRICS = { top: "Heaviest set", volume: "Volume", reps: "Max reps" };
@@ -39,15 +39,12 @@ export function trackingView() {
     const cur = pts[pts.length - 1];
     const shown = inRange(pts, bwRange);
     const stats = h("div", { class: "trk-stats" },
-      tile(`${fmtNum(cur.v)} ${unit}`, "Current · " + shortDate(cur.d)));
+      tile(cur.d === todayISO() ? `${fmtNum(cur.v)} ${unit}` : "—", "Current"));   // today's weigh-in only
     // Average weight for the selected range: sum of its weigh-ins ÷ days weighed in (one weigh-in per day)
     // (with a single weigh-in there are no range buttons, so it's all time)
     const avgKey = pts.length > 1 ? bwRange : "all", avgPts = inRange(pts, avgKey);
-    const rangeName = (RANGES.find(r => r[0] === avgKey) || RANGES[RANGES.length - 1])[2];
-    const average = avgPts.length
-      ? tile(`${fmtNum(Math.round(avgPts.reduce((s, p) => s + p.v, 0) / avgPts.length * 10) / 10)} ${unit}`,
-          `Average · ${rangeName} · ${plural(avgPts.length, "day")}`)
-      : tile("—", `Average · ${rangeName} · No weigh-ins`);
+    const average = tile(avgPts.length
+      ? `${fmtNum(Math.round(avgPts.reduce((s, p) => s + p.v, 0) / avgPts.length * 10) / 10)} ${unit}` : "—", "Average");
     stats.append(average);
     const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(bwBox), unit, label: "Bodyweight" })
       : h("p", { class: "muted center" }, pts.length < 2 ? "Log at least two weigh-ins to see your trend." : "No weigh-ins in this range. Try a longer one.");
