@@ -5,9 +5,8 @@ import { onLeave } from "../router.js";
 import * as api from "../api.js";
 import { CATEGORIES } from "../exercises.js";
 import { longDate, shortDate, plural, signed, toUnit, displayUnit, catTag, buildLifts } from "../personal.js";
-import { lineChart, sparkline, rangeToggle, inRange, rangeKey } from "../chart.js";
+import { lineChart, sparkline, rangeToggle, inRange, rangeKey, longDay as rowDate } from "../chart.js";
 
-const rowDate = iso => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric" });
 const METRICS = { top: "Heaviest set", volume: "Volume", reps: "Max reps" };
 
 const TABS = [["weight", "Bodyweight"], ["lifts", "Lifts"]];
@@ -22,6 +21,7 @@ export function trackingView(params, query) {
   let liftRange = rangeKey(localStorage.getItem("fc.liftRange"), "all");
   let metric = "top";
   let selectedKey = null;
+  let bwSel = null, liftSel = null;   // the date picked on each chart (kept across redraws)
   let filterText = "", filterCat = "All", showAllWeights = false;
 
   const bwBox = h("section", { class: "card trk" }, spinner());
@@ -51,7 +51,8 @@ export function trackingView(params, query) {
     const average = tile(avgPts.length
       ? `${fmtNum(Math.round(avgPts.reduce((s, p) => s + p.v, 0) / avgPts.length * 10) / 10)} ${unit}` : "—", "Average");
     stats.append(average);
-    const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(bwBox), unit, label: "Bodyweight" })
+    const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(bwBox), unit, label: "Bodyweight",
+        selected: bwSel, onSelect: d => { bwSel = d; } })
       : h("p", { class: "muted center" }, pts.length < 2 ? "Log at least two weigh-ins to see your trend." : "No weigh-ins in this range. Try a longer one.");
 
     const desc = [...weights].reverse();
@@ -103,7 +104,8 @@ export function trackingView(params, query) {
       tile(`${fmtNum(latest.v)} ${u}`, `Latest · ${shortDate(latest.d)}`),
       shown.length > 1 ? tile(`${signed(shown[shown.length - 1].v - shown[0].v)} ${u}`, "Change in range") : tile(plural(all.length, "session"), "Logged"));
 
-    const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(liftBox), unit: u, label: `${lift.name} ${METRICS[metric].toLowerCase()}` })
+    const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(liftBox), unit: u, label: `${lift.name} ${METRICS[metric].toLowerCase()}`,
+        name: METRICS[metric], selected: liftSel, onSelect: d => { liftSel = d; } })
       : h("p", { class: "muted center" }, all.length < 2 ? "Log this lift again to see your progress." : "Only one session in this range. Try a longer one.");
 
     liftBox.replaceChildren(head,
@@ -133,6 +135,7 @@ export function trackingView(params, query) {
         const pts = l.days.map(d => ({ d: d.d, v: d[m] }));
         const best = Math.max(...pts.map(p => p.v)), latest = pts[pts.length - 1].v;
         return h("button", { type: "button", class: "trk-lift" + (l.key === selectedKey ? " on" : ""), onclick: () => {
+          if (l.key !== selectedKey) liftSel = null;   // new lift: nothing picked yet
           selectedKey = l.key; drawLift(); drawList(); liftBox.scrollIntoView({ behavior: "smooth", block: "start" });
         } },
           h("span", { class: "trk-lift-main" }, h("b", null, l.name),

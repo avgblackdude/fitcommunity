@@ -1,6 +1,6 @@
 // Small SVG line charts for the Tracking tab: one series, recessive grid,
 // crosshair + tooltip on hover/tap, drawn at the container's real width.
-import { h, fmtNum } from "./ui.js";
+import { h, icon, fmtNum, todayISO } from "./ui.js";
 import { parseISO, shortDate, daysAgoISO } from "./personal.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -39,8 +39,14 @@ export function rangeToggle(current, onPick) {
   }, label)));
 }
 
+// "Wed, Dec 9" (+ year when it isn't this year)
+export const longDay = iso => parseISO(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric",
+  year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric" });
+
 // Full chart. width = pixels available (pass the parent's clientWidth).
-export function lineChart(points, { width = 600, unit = "", label = "Value", fmt = fmtNum } = {}) {
+// Tapping a point selects it (shown in the readout under the chart); ‹ › step through the points.
+// selected = date to start on, onSelect(date) = told when the selection changes (to keep it across redraws).
+export function lineChart(points, { width = 600, unit = "", label = "Value", name = label, fmt = fmtNum, selected = null, onSelect = null } = {}) {
   const W = Math.max(260, Math.min(900, Math.round(width))), H = W < 500 ? 200 : 220, L = 46, R = 12, T = 12, B = 26;
   const pts = points.map(p => ({ ...p, t: parseISO(p.d).getTime() }));
   let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
@@ -74,23 +80,64 @@ export function lineChart(points, { width = 600, unit = "", label = "Value", fmt
   const hit = svg("rect", { class: "hit", x: L, y: 0, width: W - L - R, height: H });
   root.append(cross, focus, hit);
   const tip = h("div", { class: "chart-tip", hidden: true });
-  const show = ev => {
+  const valText = p => `${fmt(p.v)}${unit ? " " + unit : ""}`;
+
+  // Crosshair + big dot on one point (or hidden)
+  const mark = p => {
+    const vis = p ? "visible" : "hidden";
+    cross.setAttribute("visibility", vis); focus.setAttribute("visibility", vis);
+    if (!p) return;
+    const px = x(p.t), py = y(p.v);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px);
+    focus.setAttribute("cx", px); focus.setAttribute("cy", py);
+  };
+  const nearest = ev => {
     const box = root.getBoundingClientRect();
     const sx = (ev.clientX - box.left) * (W / box.width);
-    const p = pts.reduce((best, q) => Math.abs(x(q.t) - sx) < Math.abs(x(best.t) - sx) ? q : best, pts[0]);
-    const px = x(p.t), py = y(p.v);
-    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
-    focus.setAttribute("cx", px); focus.setAttribute("cy", py); focus.setAttribute("visibility", "visible");
-    tip.textContent = `${fmt(p.v)}${unit ? " " + unit : ""} · ${shortDate(p.d)}`;
-    tip.style.left = Math.min(Math.max(px * box.width / W, 70), box.width - 70) + "px";
-    tip.style.top = (py * box.height / H) + "px";
-    tip.hidden = false;
+    return pts.reduce((bi, q, i) => Math.abs(x(q.t) - sx) < Math.abs(x(pts[bi].t) - sx) ? i : bi, 0);
   };
-  const hide = () => { cross.setAttribute("visibility", "hidden"); focus.setAttribute("visibility", "hidden"); tip.hidden = true; };
-  hit.addEventListener("pointermove", show);
-  hit.addEventListener("pointerdown", show);
-  hit.addEventListener("pointerleave", hide);
-  return h("div", { class: "chart" }, root, tip);
+
+  // ---- Selected point + readout with ‹ › ----
+  let sel = selected ? pts.findIndex(p => p.d === selected) : -1;
+  const prev = h("button", { type: "button", class: "icon-btn small", "aria-label": "Previous entry", onclick: () => pick(sel - 1) }, icon("back", 18));
+  const next = h("button", { type: "button", class: "icon-btn small chart-next", "aria-label": "Next entry", onclick: () => pick(sel + 1) }, icon("back", 18));
+  const info = h("div", { class: "chart-read-info", "aria-live": "polite" });
+  const readout = h("div", { class: "chart-readout", tabindex: "0", "aria-label": `${name}: selected entry. Use the left and right arrow keys to move.`,
+    onkeydown: e => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); pick(sel < 0 ? pts.length - 1 : sel - 1); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); pick(sel < 0 ? 0 : sel + 1); }
+    } }, prev, info, next);
+  function drawReadout() {
+    if (sel < 0) {
+      info.replaceChildren(h("span", { class: "muted small" }, "Tap a point to see its value"));
+    } else {
+      const p = pts[sel];
+      info.replaceChildren(h("b", null, valText(p)), h("span", { class: "muted small" }, `${name} · ${longDay(p.d)}`));
+    }
+    prev.disabled = sel <= 0;
+    next.disabled = sel < 0 || sel >= pts.length - 1;
+    mark(sel >= 0 ? pts[sel] : null);
+  }
+  function pick(i) {
+    if (i < 0 || i >= pts.length || i === sel) return;
+    sel = i; tip.hidden = true; drawReadout();
+    if (onSelect) onSelect(pts[i].d);
+  }
+
+  // Hover (mouse) = preview tooltip; tap/click = select
+  hit.addEventListener("pointermove", ev => {
+    if (ev.pointerType !== "mouse") return;
+    const p = pts[nearest(ev)], box = root.getBoundingClientRect();
+    mark(p);
+    tip.textContent = `${valText(p)} · ${shortDate(p.d)}`;
+    tip.style.left = Math.min(Math.max(x(p.t) * box.width / W, 70), box.width - 70) + "px";
+    tip.style.top = (y(p.v) * box.height / H) + "px";
+    tip.hidden = false;
+  });
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; mark(sel >= 0 ? pts[sel] : null); });
+  hit.addEventListener("click", ev => pick(nearest(ev)));
+  drawReadout();
+  return h("div", { class: "chart" }, root, tip, readout);
 }
 
 // Tiny trend line for list rows (decorative; the row text carries the numbers)

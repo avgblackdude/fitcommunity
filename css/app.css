@@ -524,6 +524,12 @@ a.list-row:hover { background: var(--surface-2); }
 .chart .area { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
 .chart .dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
 .chart .hit { fill: transparent; cursor: pointer; touch-action: pan-y; }
+/* Selected point readout under a chart: ‹ value · date › */
+.chart-readout { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); border-radius: 0; }
+.chart-readout:focus-visible { outline: 2px solid var(--ink, var(--text)); outline-offset: 2px; }
+.chart-read-info { flex: 1; min-width: 0; min-height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.chart-read-info b { font-size: 1.15rem; }
+.chart-next .ico { transform: rotate(180deg); }
 .chart-tip { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 10px)); background: var(--text); color: var(--surface);
   padding: 4px 8px; border-radius: 8px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
 .day-notes { margin: 0; }
