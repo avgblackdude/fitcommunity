@@ -4,7 +4,11 @@ import { h, fmtNum } from "./ui.js";
 import { parseISO, shortDate, daysAgoISO } from "./personal.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-export const RANGES = [["1m", "1M", 31], ["3m", "3M", 92], ["1y", "1Y", 366], ["all", "All", Infinity]];
+// [key, button label, long name, days back from today (inclusive: 1W = today + the 6 days before)]
+export const RANGES = [["1w", "1W", "1 week", 6], ["1m", "1M", "1 month", 30], ["6m", "6M", "6 months", 182],
+  ["1y", "1Y", "1 year", 365], ["all", "All", "All time", Infinity]];
+// A saved range key if it still exists (old ones like "3m" fall back)
+export const rangeKey = (k, fallback) => RANGES.some(r => r[0] === k) ? k : fallback;
 
 function svg(tag, attrs = {}) {
   const el = document.createElementNS(SVG, tag);
@@ -21,13 +25,13 @@ const compact = v => Math.abs(v) >= 10000 ? fmtNum(Math.round(v / 100) / 10) + "
 
 // Points [{ d: "YYYY-MM-DD", v: number }] inside the chosen range
 export function inRange(points, range) {
-  const days = (RANGES.find(r => r[0] === range) || RANGES[3])[2];
+  const days = (RANGES.find(r => r[0] === range) || RANGES[RANGES.length - 1])[3];
   if (days === Infinity) return points;
   const from = daysAgoISO(days);
   return points.filter(p => p.d >= from);
 }
 
-// Segmented 1M / 3M / 1Y / All control
+// Segmented 1W / 1M / 6M / 1Y / All control
 export function rangeToggle(current, onPick) {
   return h("div", { class: "seg", role: "tablist", "aria-label": "Time range" }, RANGES.map(([key, label]) => h("button", {
     type: "button", class: "seg-btn" + (current === key ? " on" : ""), role: "tab", "aria-selected": String(current === key),

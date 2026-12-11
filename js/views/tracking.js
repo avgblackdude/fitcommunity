@@ -5,7 +5,7 @@ import { onLeave } from "../router.js";
 import * as api from "../api.js";
 import { CATEGORIES } from "../exercises.js";
 import { daysAgoISO, longDate, shortDate, plural, signed, toUnit, displayUnit, catTag, buildLifts } from "../personal.js";
-import { lineChart, sparkline, rangeToggle, inRange } from "../chart.js";
+import { lineChart, sparkline, rangeToggle, inRange, rangeKey, RANGES } from "../chart.js";
 
 const rowDate = iso => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric" });
 const METRICS = { top: "Heaviest set", volume: "Volume", reps: "Max reps" };
@@ -13,8 +13,8 @@ const METRICS = { top: "Heaviest set", volume: "Volume", reps: "Max reps" };
 export function trackingView() {
   let unit = displayUnit();
   let workouts = [], weights = [], lifts = [];
-  let bwRange = localStorage.getItem("fc.bwRange") || "3m";
-  let liftRange = localStorage.getItem("fc.liftRange") || "all";
+  let bwRange = rangeKey(localStorage.getItem("fc.bwRange"), "1m");
+  let liftRange = rangeKey(localStorage.getItem("fc.liftRange"), "all");
   let metric = "top";
   let selectedKey = null;
   let filterText = "", filterCat = "All", showAllWeights = false;
@@ -43,6 +43,13 @@ export function trackingView() {
       tile(`${fmtNum(cur.v)} ${unit}`, "Current · " + shortDate(cur.d)),
       monthAgo ? tile(`${signed(cur.v - monthAgo.v)} ${unit}`, "Last 30 days") : null,
       pts.length > 1 ? tile(`${signed(cur.v - pts[0].v)} ${unit}`, "Since " + shortDate(pts[0].d)) : null);
+    // Average weight: sum of the weigh-ins in each window ÷ days weighed in (one weigh-in per day)
+    const averages = h("div", { class: "trk-stats trk-avgs" }, RANGES.map(([key, , name]) => {
+      const inWin = inRange(pts, key);
+      if (!inWin.length) return tile("—", `${name} · No weigh-ins`);
+      const avg = inWin.reduce((s, p) => s + p.v, 0) / inWin.length;
+      return tile(`${fmtNum(Math.round(avg * 10) / 10)} ${unit}`, `${name} · ${plural(inWin.length, "day")}`);
+    }));
     const chart = shown.length > 1 ? lineChart(shown, { width: widthOf(bwBox), unit, label: "Bodyweight" })
       : h("p", { class: "muted center" }, pts.length < 2 ? "Log at least two weigh-ins to see your trend." : "No weigh-ins in this range. Try a longer one.");
 
@@ -60,7 +67,9 @@ export function trackingView() {
             catch (e) { toast(errMsg(e), "error"); }
           } }, icon("close", 16))));
     });
-    bwBox.replaceChildren(head, stats, chart,
+    bwBox.replaceChildren(head, stats,
+      h("h3", { class: "trk-sub" }, "Average weight"), averages,
+      chart,
       h("h3", { class: "trk-sub" }, "Recent weigh-ins"),
       h("div", { class: "trk-list" }, list),
       desc.length > 5 ? h("button", { type: "button", class: "btn ghost small", onclick: () => { showAllWeights = !showAllWeights; drawBodyweight(); } },
