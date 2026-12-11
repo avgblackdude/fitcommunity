@@ -10,7 +10,12 @@ import { lineChart, sparkline, rangeToggle, inRange, rangeKey } from "../chart.j
 const rowDate = iso => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric" });
 const METRICS = { top: "Heaviest set", volume: "Volume", reps: "Max reps" };
 
-export function trackingView() {
+const TABS = [["weight", "Bodyweight"], ["lifts", "Lifts"]];
+const tabKey = k => TABS.some(t => t[0] === k) ? k : null;
+
+export function trackingView(params, query) {
+  // Sub-tab: ?tab= in the link, else the last one used, else Bodyweight
+  let tab = tabKey(query && query.get("tab")) || tabKey(localStorage.getItem("fc.trkTab")) || "weight";
   let unit = displayUnit();
   let workouts = [], weights = [], lifts = [];
   let bwRange = rangeKey(localStorage.getItem("fc.bwRange"), "1m");
@@ -109,8 +114,8 @@ export function trackingView() {
 
   // ---------------- All lifts ----------------
   function drawList() {
-    if (!lifts.length) { listBox.replaceChildren(); listBox.hidden = true; return; }
-    listBox.hidden = false;
+    listBox.hidden = tab !== "lifts" || !lifts.length;
+    if (!lifts.length) { listBox.replaceChildren(); return; }
     const cats = ["All", ...CATEGORIES.filter(c => lifts.some(l => l.category === c)), ...(lifts.some(l => l.category === "Other") ? ["Other"] : [])];
     const t = filterText.trim().toLowerCase();
     const items = lifts.filter(l => (filterCat === "All" || l.category === filterCat) && (!t || l.key.includes(t)));
@@ -143,11 +148,33 @@ export function trackingView() {
     unit = e.target.value; localStorage.setItem("fc.unit", unit); drawAll();
   } }, h("option", { value: "lb", selected: unit === "lb" }, "lb"), h("option", { value: "kg", selected: unit === "kg" }, "kg"));
 
+  // ---------------- Sub-tabs: Bodyweight · Lifts ----------------
+  let loaded = false;
+  const tabBar = h("div", { class: "seg trk-tabs", role: "tablist", "aria-label": "Tracking" });
+  function drawTab() {     // charts size to their box, so redraw the tab when it's shown
+    if (tab === "weight") drawBodyweight(); else { drawLift(); drawList(); }
+  }
+  function showTab() {
+    tabBar.replaceChildren(...TABS.map(([key, label]) => h("button", {
+      type: "button", class: "seg-btn" + (tab === key ? " on" : ""), role: "tab", "aria-selected": String(tab === key),
+      onclick: () => {
+        if (tab === key) return;
+        tab = key; localStorage.setItem("fc.trkTab", key);
+        history.replaceState(null, "", "#/tracking?tab=" + key);   // no re-render, no reload
+        showTab(); if (loaded) drawTab();
+      }
+    }, label)));
+    bwBox.hidden = tab !== "weight";
+    liftBox.hidden = tab !== "lifts";
+    listBox.hidden = tab !== "lifts" || (loaded && !lifts.length);
+  }
+  showTab();
+
   const page = h("div", { class: "page" },
     h("div", { class: "page-head" }, h("h1", null, "Tracking"), unitSel),
-    bwBox, liftBox, listBox);
+    tabBar, bwBox, liftBox, listBox);
 
-  const onResize = debounce(() => { if (workouts.length || weights.length) { drawBodyweight(); drawLift(); } }, 250);
+  const onResize = debounce(() => { if (loaded) drawTab(); }, 250);
   window.addEventListener("resize", onResize);
   onLeave(() => window.removeEventListener("resize", onResize));
 
@@ -155,7 +182,8 @@ export function trackingView() {
     const [w, b] = await Promise.allSettled([api.workoutsInRange("2000-01-01", todayISO()), api.bodyweights()]);
     if (w.status === "fulfilled") workouts = w.value;
     if (b.status === "fulfilled") weights = b.value;
-    drawAll();
+    loaded = true;
+    drawAll(); showTab();
     if (w.status === "rejected") liftBox.replaceChildren(h("p", { class: "error-text" }, errMsg(w.reason)));
     if (b.status === "rejected") bwBox.replaceChildren(h("h2", null, "Bodyweight"), h("p", { class: "error-text" }, errMsg(b.reason)));
   })();

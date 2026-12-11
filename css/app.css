@@ -487,6 +487,8 @@ a.list-row:hover { background: var(--surface-2); }
 .trk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .trk-head h2 { margin: 0; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; }
 .trk-head h2 .ico { color: var(--accent); }
+.trk-tabs { display: flex; width: 100%; box-sizing: border-box; margin: 4px 0 14px; }
+.trk-tabs .seg-btn { flex: 1; }
 .trk-sub { margin: 4px 0 0; font-size: .9rem; color: var(--muted); }
 .trk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .trk-stat { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }

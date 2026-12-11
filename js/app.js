@@ -143,7 +143,7 @@ route("/train", trainView);
 route("/train/new", () => (navigate("/train", { replace: true }), null));   // old links
 route("/calendar", calendarView);
 route("/tracking", trackingView);
-route("/weight", () => (navigate("/tracking", { replace: true }), null));   // old link
+route("/weight", () => (navigate("/tracking?tab=weight", { replace: true }), null));   // old link
 route("/post/:id", postView);
 route("/u/:username", profileView);
 route("/explore", exploreView);
