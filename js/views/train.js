@@ -284,7 +284,7 @@ export function trainView() {
   // The shared "Exercise list" popup (js/exercisePicker.js); here it can also add your own exercises
   function openPicker() {
     if (!editable()) return;
-    exercisePicker({ allowAdd: true, onPick: addExercise, note: e => e.category === "Cardio" ? "min · distance" : "sets × reps" });
+    exercisePicker({ allowAdd: true, onPick: addExercise });
   }
 
   // ---------------- Saving ----------------

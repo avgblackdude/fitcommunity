@@ -558,6 +558,7 @@ a.list-row:hover { background: var(--surface-2); }
   padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-weight: 600;
 }
 .picker-item:hover, .picker-item:focus-visible { border-color: var(--accent); }
+.picker-item.picker-ex { justify-content: center; text-align: center; }
 .picker-item.on { border-color: var(--ink, var(--text)); border-width: 2px; font-weight: 700; }   /* the one already picked */
 .picker-custom { border-style: dashed; color: var(--accent); }
 .picker-custom > span:first-child { display: inline-flex; align-items: center; gap: 4px; }

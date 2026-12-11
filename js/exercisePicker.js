@@ -9,10 +9,9 @@ import { CATEGORIES, catColor, allExercises, myExercises, loadMyExercises, remem
 import { ALL_CATS, catTag } from "./personal.js";
 
 // onPick(name, category) runs after the popup closes.
-// note(e) = small text on the right of a row. current = lowercase name to highlight.
-// extra = more { name, category } to list (e.g. logged names not in the library).
-// excludeCats = body parts to leave out.
-export function exercisePicker({ onPick, allowAdd = false, note = () => "", current = null, extra = [], excludeCats = [] }) {
+// current = lowercase name to highlight. extra = more { name, category } to list
+// (e.g. logged names not in the library). excludeCats = body parts to leave out.
+export function exercisePicker({ onPick, allowAdd = false, current = null, extra = [], excludeCats = [] }) {
   const cats = CATEGORIES.filter(c => !excludeCats.includes(c));
   let cat = "All", term = "", busy = false, confirming = null, choosing = false;
   const list = h("div", { class: "picker-list" });
@@ -62,10 +61,9 @@ export function exercisePicker({ onPick, allowAdd = false, note = () => "", curr
 
   function item(e) {
     const on = current && e.name.toLowerCase() === current;
-    const btn = h("button", { type: "button", class: "picker-item" + (on ? " on" : ""), disabled: busy, "aria-current": on ? "true" : null,
-      onclick: () => pick(e.name, e.category) },
-      h("span", null, e.name, e.custom ? h("span", { class: "mine-tag" }, "Yours") : null),
-      h("span", { class: "muted small" }, note(e)));
+    // Just the name, centered (user's design)
+    const btn = h("button", { type: "button", class: "picker-item picker-ex" + (on ? " on" : ""), disabled: busy, "aria-current": on ? "true" : null,
+      onclick: () => pick(e.name, e.category) }, e.name);
     if (!allowAdd || !e.custom) return btn;
     if (confirming === e.id) return h("div", { class: "picker-row confirm" },
       h("span", { class: "grow" }, `Remove “${e.name}” from your exercises? Workouts you logged with it stay.`),

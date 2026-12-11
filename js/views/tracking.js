@@ -125,12 +125,10 @@ export function trackingView(params, query) {
 
   // ---------------- The shared "Exercise list" popup (pick-only here, no cardio) ----------------
   function openPicker() {
-    const byKey = new Map(lifts.map(l => [l.key, l]));
     exercisePicker({
       excludeCats: ["Cardio"],
       extra: lifts.map(l => ({ name: l.name, category: l.category })),   // logged names not in the library
       current: picked ? keyOf(picked.name) : null,
-      note: e => { const l = byKey.get(keyOf(e.name)); return l ? plural(l.days.length, "session") : "Not logged yet"; },
       onPick: (name, category) => {
         if (!picked || keyOf(picked.name) !== keyOf(name)) liftSel = null;   // new lift: no point picked yet
         picked = { name, category }; drawLift();
