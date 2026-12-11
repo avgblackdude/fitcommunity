@@ -1,7 +1,7 @@
 // Service worker: keeps the app shell available offline.
 // Same-origin files: network first (so updates show right away), cache as fallback.
 // Supabase data/API calls are never cached.
-const CACHE = "fc-shell-v53";
+const CACHE = "fc-shell-v54";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./css/app.css",
   "./js/app.js", "./js/config.js", "./js/supabase.js", "./js/ui.js", "./js/router.js", "./js/auth.js",

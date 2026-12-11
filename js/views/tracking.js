@@ -4,7 +4,7 @@ import { h, icon, spinner, toast, errMsg, confirmDialog, fmtNum, todayISO, debou
 import { onLeave } from "../router.js";
 import * as api from "../api.js";
 import { CATEGORIES } from "../exercises.js";
-import { daysAgoISO, longDate, shortDate, plural, signed, toUnit, displayUnit, catTag, buildLifts } from "../personal.js";
+import { longDate, shortDate, plural, signed, toUnit, displayUnit, catTag, buildLifts } from "../personal.js";
 import { lineChart, sparkline, rangeToggle, inRange, rangeKey, RANGES } from "../chart.js";
 
 const rowDate = iso => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric" });
@@ -37,12 +37,9 @@ export function trackingView() {
     }
     const pts = weights.map(r => ({ d: r.measured_on, v: Math.round(toUnit(r.weight, r.unit, unit) * 10) / 10 }));
     const cur = pts[pts.length - 1];
-    const monthAgo = [...pts].reverse().find(p => p.d <= daysAgoISO(30));
     const shown = inRange(pts, bwRange);
     const stats = h("div", { class: "trk-stats" },
-      tile(`${fmtNum(cur.v)} ${unit}`, "Current · " + shortDate(cur.d)),
-      monthAgo ? tile(`${signed(cur.v - monthAgo.v)} ${unit}`, "Last 30 days") : null,
-      pts.length > 1 ? tile(`${signed(cur.v - pts[0].v)} ${unit}`, "Since " + shortDate(pts[0].d)) : null);
+      tile(`${fmtNum(cur.v)} ${unit}`, "Current · " + shortDate(cur.d)));
     // Average weight for the selected range: sum of its weigh-ins ÷ days weighed in (one weigh-in per day)
     // (with a single weigh-in there are no range buttons, so it's all time)
     const avgKey = pts.length > 1 ? bwRange : "all", avgPts = inRange(pts, avgKey);
