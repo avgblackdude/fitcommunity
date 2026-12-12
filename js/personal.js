@@ -80,31 +80,49 @@ export function buildLifts(workouts, unit) {
   }).filter(l => l.days.length).sort((a, b) => b.days.length - a.days.length || (a.last < b.last ? 1 : -1));
 }
 
-// Best-ever heaviest set and max reps per lift (name lowercased), in `unit`
-export function bestsFrom(workouts, unit) {
+// Weight key for PRs: in the chosen unit, rounded to 0.1 (0 = bodyweight only)
+const weightKey = wt => Math.round(wt * 10) / 10;
+
+// Every weight done per lift and the most reps at it:
+// Map(lift name lowercased → Map(weight → max reps)), weights in `unit`. Cardio is skipped.
+export function repsByWeight(workouts, unit) {
   const out = new Map();
-  for (const l of buildLifts(workouts, unit)) {
-    out.set(l.key, { top: Math.max(...l.days.map(d => d.top)), reps: Math.max(...l.days.map(d => d.reps)) });
+  for (const w of workouts) {
+    for (const ex of w.exercises || []) {
+      if (isCardio(ex) || !ex.sets || !ex.name) continue;
+      const key = ex.name.trim().toLowerCase();
+      const m = out.get(key) || new Map();
+      for (const s of ex.sets) {
+        const reps = num(s.reps);
+        if (!(reps > 0)) continue;
+        const wk = weightKey(toUnit(num(s.weight), w.unit || "lb", unit));
+        m.set(wk, Math.max(m.get(wk) || 0, reps));
+      }
+      if (m.size) out.set(key, m);
+    }
   }
   return out;
 }
 
-// Flags the one set of `ex` that beats `best` (heaviest weight; most reps for
-// bodyweight-only lifts) with pr: true and clears the rest. No history = no PR.
-// Returns the flagged set (or null).
-export function markPRs(ex, best) {
-  let pick = null;
-  if (best && ex.sets) {
-    const bwOnly = !(best.top > 0);
+// PR rule (user's design): a set is a PR when it's a weight never done before on this
+// exercise, or that weight for more reps than ever. Sets are checked in order against
+// earlier days AND earlier sets the same day, so several sets can be PRs. The first
+// time an exercise is ever done (no history) has no PRs. Flags them with pr: true,
+// clears the rest, and returns the PR sets. Weights are in the day's unit.
+export function markPRs(ex, history) {
+  const prs = [];
+  if (history && history.size && ex.sets) {
+    const seen = new Map(history);
     for (const s of ex.sets) {
-      const reps = num(s.reps), wt = num(s.weight);
+      const reps = num(s.reps);
       if (!(reps > 0)) continue;
-      if (bwOnly ? (!wt && reps > best.reps && (!pick || reps > num(pick.reps)))
-                 : (wt > best.top + 0.05 && (!pick || wt > num(pick.weight)))) pick = s;
+      const wk = weightKey(num(s.weight));
+      if (!seen.has(wk) || reps > seen.get(wk)) prs.push(s);
+      seen.set(wk, Math.max(seen.get(wk) || 0, reps));
     }
   }
-  (ex.sets || []).forEach(s => { if (s === pick) s.pr = true; else delete s.pr; });
-  return pick;
+  (ex.sets || []).forEach(s => { if (prs.includes(s)) s.pr = true; else delete s.pr; });
+  return prs;
 }
 
 export const catTag = cat => h("span", { class: "cat-tag", style: { "--cat": catColor(cat) } }, cat);

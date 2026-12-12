@@ -8,7 +8,7 @@ import { recapCard } from "../recap.js";
 import * as api from "../api.js";
 import { catColor, entryCategory, isCardio } from "../exercises.js";
 import { exercisePicker } from "../exercisePicker.js";
-import { EDIT_DAYS, ALL_CATS, parseISO, daysAgoISO, addDaysISO, dayLabel, plural, num, toUnit, summaryChips, catTag, exerciseLine, bestsFrom, markPRs } from "../personal.js";
+import { EDIT_DAYS, ALL_CATS, parseISO, daysAgoISO, addDaysISO, dayLabel, plural, num, toUnit, summaryChips, catTag, exerciseLine, repsByWeight, markPRs } from "../personal.js";
 
 const SAVE_DELAY = 700;
 const whenText = iso => { const l = dayLabel(iso); return l === "Today" || l === "Yesterday" ? l.toLowerCase() : l; };
@@ -75,6 +75,7 @@ export function trainView() {
     selected = iso;
     history.replaceState(null, "", "#/train?day=" + iso);
     day = dayState(iso, rows.get(iso));
+    remarkPRs();
     drawDay(); drawBodyweight();
   }
 
@@ -96,7 +97,7 @@ export function trainView() {
       canEdit ? h("div", { class: "day-tools" }, saveState,
         h("select", { class: "input unit-sel", "aria-label": "Weight unit", onchange: e => {
           day.unit = e.target.value; localStorage.setItem("fc.unit", day.unit);
-          day.exercises.forEach(x => { if (!isCardio(x)) markPRs(x, priorBest(x.name)); });
+          remarkPRs();
           drawDay(); scheduleSave();
         } }, h("option", { value: "lb", selected: day.unit === "lb" }, "lb"), h("option", { value: "kg", selected: day.unit === "kg" }, "kg"))) : null);
 
@@ -188,7 +189,7 @@ export function trainView() {
           h("span", { class: "muted" }, "×"),
           field(`${ex.name} set ${si + 1} reps`, s.reps, v => { s.reps = v; }, { placeholder: "Reps" }),
           h("button", { type: "button", class: "icon-btn small", "aria-label": `Remove set ${si + 1}`, onclick: () => {
-            ex.sets.splice(si, 1); markPRs(ex, priorBest(ex.name)); drawDay(); scheduleSave();
+            ex.sets.splice(si, 1); markPRs(ex, priorHistory(ex.name)); drawDay(); scheduleSave();
           } }, icon("close", 16)))),
         entryRow(ex, i));
     }
@@ -207,7 +208,7 @@ export function trainView() {
       if (!(reps > 0)) { toast("Enter your reps, then press Add set.", "error"); repsIn.focus(); return; }
       const set = { reps, weight: weight || "" };
       ex.sets.push(set);
-      const pr = markPRs(ex, priorBest(ex.name)) === set;
+      const pr = markPRs(ex, priorHistory(ex.name)).includes(set);
       if (pr) celebratePR(ex.name, set);
       drawDay(); justPR = null; scheduleSave(); startRest();
       focusEntry(i, "reps");
@@ -246,12 +247,17 @@ export function trainView() {
 
   // ---------------- Personal records ----------------
   let justPR = null;   // the set to animate on the next draw
-  // Best before the selected day for one lift (null = never logged = no PR possible)
-  function priorBest(name) {
+  // Every weight done on this lift before the selected day, with the most reps at it
+  // (null = never logged = no PR possible)
+  function priorHistory(name) {
     const key = name.trim().toLowerCase();
     const prior = [...rows.values()].filter(r => r.performed_on < selected)
       .map(r => ({ ...r, exercises: r.exercises.filter(e => e.name && e.name.trim().toLowerCase() === key) }));
-    return bestsFrom(prior, day.unit).get(key) || null;
+    return repsByWeight(prior, day.unit).get(key) || null;
+  }
+  // Re-check every exercise of an editable day with the current PR rule
+  function remarkPRs() {
+    if (day && editable()) day.exercises.forEach(x => { if (!isCardio(x)) markPRs(x, priorHistory(x.name)); });
   }
   function celebratePR(name, set) {
     justPR = set;
@@ -393,6 +399,7 @@ export function trainView() {
     try { await loadRecent(); }
     catch (e) { dayBox.replaceChildren(h("p", { class: "error-text" }, errMsg(e))); return; }
     day = dayState(selected, rows.get(selected));
+    remarkPRs();
     drawDay();
     bwBox.append(spinner());
     try { (await api.bodyweights()).forEach(r => weights.set(r.measured_on, r)); drawBodyweight(); }
