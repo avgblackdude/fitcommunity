@@ -333,7 +333,7 @@ export function trainView() {
     await flush();
     const row = rows.get(selected);
     if (!row) return;
-    const caption = h("textarea", { class: "input", rows: 3, maxlength: 2000, placeholder: "Add a caption (optional)", value: row.notes || "" });
+    const caption = h("textarea", { class: "input", rows: 3, maxlength: 2000, placeholder: "Add a caption (optional)" });   // starts empty: your notes stay private
     const dest = h("div", { class: "row wrap" }, spinner());
     let groupId = "", challengeId = "";
     const post = h("button", { class: "btn primary block", type: "button", onclick: async () => {
